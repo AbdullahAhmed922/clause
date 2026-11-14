@@ -18,12 +18,15 @@ class Settings(BaseSettings):
 
     # App
     app_name: str = "Clause"
-    data_path: str = "data/shop_handbook.pdf"
+    data_path: str = "files/shop_handbook.pdf"
 
     # Chat model
-    chat_provider: str = "ollama"
-    chat_model: str = "gemma3:1b"
-    chat_temperature: float = 0.1
+    # chat_provider: str = "ollama"
+    # chat_model: str = "gemma3:1b"
+    chat_provider: str = "google_genai"
+    chat_model: str = "gemini-3.5-flash-lite"
+    chat_temperature: float = 0
+    chat_api_key: str
 
     # Embeddings
     embed_provider: str = "ollama"
@@ -35,20 +38,28 @@ class Settings(BaseSettings):
     chunk_overlap: int = 100
 
     # Retrieval
-    top_k: int = 3
-    threshold_score: float = 0.5
+    top_k: int = 2
+    score_threshold: float = 0.5
 
     # Qdrant
     collection: str = "shop_handbook"
-    qdrant_path: str = "./qdrant_data"
+    qdrant_path: str = "./vector_stores"
     qdrant_url: str | None = None
 
     # Prompts
     system_prompt: str = (
-        "You are a helpful Clause assistant. "
-        "Answer only from the provided context. "
-        "If the answer is not in the context, say you don't know."
+        "You are the Clause shop customer assistant. "
+        "Answer using ONLY the handbook text you are given. "
+        "Find the one sentence that answers the question and copy its numbers exactly. "
+        "Answer in one or two short sentences. Never mention 'the context' or 'the handbook text'. "
+        "If the handbook text does not answer the question, reply exactly: "
+        "\"I don't know.\""
     )
+    # system_prompt: str = (
+    #     "You are a helpful Clause assistant. "
+    #     "Answer only from the provided context. "
+    #     "If the answer is not in the context, say you don't know."
+    # )
 
 
 @lru_cache
