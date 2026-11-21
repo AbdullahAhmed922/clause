@@ -47,21 +47,16 @@ class Settings(BaseSettings):
     qdrant_url: str | None = None
 
     # Prompts
-    system_prompt: str = (
-        "You are the Clause shop customer assistant. "
-        "Answer using ONLY the handbook text you are given. "
-        "Find the one sentence that answers the question and copy its numbers exactly. "
-        "Answer in one or two short sentences. Never mention 'the context' or 'the handbook text'. "
-        "If the handbook text does not answer the question, reply exactly: "
-        "\"I don't know.\""
-    )
-    # system_prompt: str = (
-    #     "You are a helpful Clause assistant. "
-    #     "Answer only from the provided context. "
-    #     "If the answer is not in the context, say you don't know."
-    # )
 
+    system_prompt_versiomn: str = "v1"
 
+    # Agent limit
+    max_model_call: int = 5
+    max_tool_call: int = 3
+
+    # Memory: 
+    summary_trigger_tokens: int = 3000
+    summary_keep_messages: int = 10
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

@@ -1,56 +1,82 @@
-from datetime import date
 import sqlite3
+
 from langchain.agents import create_agent
 from langchain.messages import HumanMessage
 from langchain.tools import tool
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from app.services.chat import RAGService
+from app.core.config import get_settings
+from app.prompts.loaders import get_prompt
+from app.llm.models import get_chat_model
+from app.rag.vector_store import get_vector_store
+from app.tools.knowledge.handbook import file_search
+from app.middleware.stacks import default_stack
 
-SYSTEM = "You are helpful Ai Clause Agent"
-
-
-conn =sqlite3.connect(database="memory.db",check_same_thread=False)
+conn = sqlite3.connect("memory.db", check_same_thread=False)
 checkpointer = SqliteSaver(conn)
 
 class ClauseAgent:
     def __init__(self) -> None:
-        self.rag = RAGService
+        self.settings = get_settings()
+        self.store = get_vector_store(settings=self.settings)
 
-        @tool(response_format="content_and_artifact")
-        def search_handbook(query:str):
-            results = self.rag.store.similarity_search_with_score(
-                query = query, k = self.rag.settings.top_k
-            )
-            if not results:
-                return "Nothing Found", []
+        # @tool(response_format="content_and_artifact")
+        # def search_handbook(query: str):
+        #     """Search the Clause Shop handbook for policies on orders, shipping,
+        #     returns, refunds, payments and warranties.
 
-            texts = []
-            sources = []
+        #     Args:
+        #         query: Short keyword query, e.g. "return window electronics".
+        #     """
+        #     results = self.store.similarity_search_with_score(
+        #         query=query, k=self.settings.top_k
+        #     )
+        #     if not results:
+        #         return "Nothing found", []
 
-            for doc, score in results:
-                texts.append(doc.page_content)
-                sources.append({"source": doc.metadat.get("source"),
-                                "page":doc.metadata.get*("page"),
-                                "score": round(number=score,ndigits=4)}
-                )
+        #     texts = []
+        #     sources = []
 
-            text = "\n\n".join(texts)
+        #     for doc, score in results:
+        #         texts.append(doc.page_content)
+        #         sources.append({"source": doc.metadata.get("source"),
+        #                         "page": doc.metadata.get("page"),
+        #                         "score": round(score, 4)})
 
-            return text, sources
-    def ask(self,question,thread_id:str) -> Any:
-        config = {"configurable":{thread_id = thread_id}}
+        #     text = "\n\n".join(texts)
+
+        #     return text, sources
+
+        # Agentic loop
         self.agent = create_agent(
-            model = self.rag.llm,
-            tools =[],
-            system_prompt=SYSTEM
+            model=get_chat_model(self.settings),
+            tools=[
+                file_search(store=self.store, top_k= self.settings)
+            ],
+            system_prompt=get_prompt(
+                name="support/system",
+                version=self.settings.system_prompt_version
+            ),
+            middleware=default_stack(settings=self.settings),
+            checkpointer=checkpointer
         )
 
-# query = input("Query: ")
+    def ask(self, question, thread_id: str):
 
-# messages = [
-#     {"role":"user", "content":query}
-# ]
+        # Conversation thread
+        config = {"configurable": {"thread_id": thread_id}}
 
-# result = agent.invoke({"messages": [HumanMessage(query)]})
-# print(result["messages"][-1].text)
+        result = self.agent.invoke(
+            {"messages": [HumanMessage(question)]},
+            config=config
+        )
+        messages = result["messages"]
+
+        # for message in messages:
+        #     pass
+
+        answer = messages[-1].text
+        return answer
+
+    def close(self):
+        self.store.client.close()
