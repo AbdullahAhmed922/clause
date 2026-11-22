@@ -51,7 +51,7 @@ class ClauseAgent:
         self.agent = create_agent(
             model=get_chat_model(self.settings),
             tools=[
-                file_search(store=self.store, top_k= self.settings)
+                file_search(store=self.store, top_k= self.settings.top_k)
             ],
             system_prompt=get_prompt(
                 name="support/system",

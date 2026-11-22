@@ -48,13 +48,13 @@ class Settings(BaseSettings):
 
     # Prompts
 
-    system_prompt_versiomn: str = "v1"
+    system_prompt_version: str = "v1"
 
     # Agent limit
     max_model_call: int = 5
     max_tool_call: int = 3
 
-    # Memory: 
+    # Memory:
     summary_trigger_tokens: int = 3000
     summary_keep_messages: int = 10
 @lru_cache

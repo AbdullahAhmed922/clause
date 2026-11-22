@@ -1,7 +1,7 @@
-from langchain.tools import tools
+from langchain.tools import tool
 from langchain_qdrant import QdrantVectorStore
 from app.schemas.retrieval import Source
-def file_search(store: QdrantVectorStore, tok_k: int):
+def file_search(store: QdrantVectorStore, top_k: int):
     @tool(response_format="content_and_artifact")
     def search_handbook(query: str):
         """Search the Clause Shop handbook for policies on orders, shipping,
@@ -10,8 +10,8 @@ def file_search(store: QdrantVectorStore, tok_k: int):
         Args:
             query: Short keyword query, e.g. "return window electronics".
         """
-        results = self.store.similarity_search_with_score(
-            query=query, k=self.settings.top_k
+        results = store.similarity_search_with_score(
+            query=query, k=top_k
         )
         if not results:
             return "Nothing found", []
@@ -28,7 +28,7 @@ def file_search(store: QdrantVectorStore, tok_k: int):
         # text = "\n\n".join(texts)
 
 
-        context = "\n\n".join(doc.page_content for doc, _ in results)  # strin
+        text = "\n\n---\n\n".join(doc.page_content for doc, _ in results)
         sources=[
             Source(
                 source=doc.metadata.get("source", "unknown"),
