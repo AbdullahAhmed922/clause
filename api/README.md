@@ -1,108 +1,135 @@
-# Clause API
+<p align="center">
+  <img src="https://img.shields.io/badge/python-3.13+-3776AB?logo=python&logoColor=white" alt="Python 3.13+">
+  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/LangGraph-Agent-blueviolet" alt="LangGraph">
+  <img src="https://img.shields.io/badge/Qdrant-Hybrid_Search-DC382D" alt="Qdrant">
+  <img src="https://img.shields.io/badge/uv-package_manager-6340AC" alt="uv">
+</p>
 
-Backend service for the Clause customer support agent. Built with **FastAPI**, **LangGraph**, **LangChain**, and **Qdrant hybrid search**.
+# 🔧 Clause API
 
-## Overview
+> Backend service powering the Clause customer support agent — a tool-calling LangGraph agent with hybrid RAG, conversation memory, and configurable middleware.
 
-The API exposes a `/ask` endpoint backed by a **LangGraph tool-calling agent** (`ClauseAgent`) that:
+---
 
-1. Receives a customer question
-2. Decides whether to call the `search_handbook` tool (retrieves relevant chunks via Qdrant hybrid search — dense cosine + BM25 sparse)
-3. Generates a grounded answer using the retrieved context
-4. Maintains conversation memory across turns via SQLite checkpointing
-5. Applies middleware: model call limits, tool call limits, and long-context summarization
+## How It Works
 
-The agent refuses to answer questions outside the handbook's scope and never leaks staff-only information.
+```
+                          ┌─────────────────────────────────────────┐
+   POST /ask              │          ClauseAgent (LangGraph)        │
+  ┌──────────┐            │                                         │
+  │ question │───────────►│  HumanMessage                           │
+  │ thread_id│            │       │                                 │
+  └──────────┘            │       ▼                                 │
+                          │   Tool-calling loop                     │
+                          │       │                                 │
+                          │       ├─► search_handbook(query)        │
+                          │       │       │                         │
+                          │       │       ▼                         │
+                          │       │   Qdrant Hybrid Search          │
+                          │       │   • Dense: nomic-embed-text     │
+                          │       │   • Sparse: Qdrant/bm25         │
+                          │       │       │                         │
+                          │       │       ▼                         │
+                          │       │   Ranked chunks + Source meta   │
+                          │       │       │                         │
+                          │       ◄───────┘                         │
+                          │       ▼                                 │
+                          │   LLM generates grounded answer         │
+                          │       │                                 │
+                          │       ▼                                 │
+                          │   Middleware Pipeline                   │
+                          │   ├─ ModelCallLimitMiddleware            │
+                          │   ├─ ToolCallLimitMiddleware             │
+                          │   └─ SummarizationMiddleware            │
+                          │       │                                 │
+                          │       ▼                                 │
+                          │   SQLite Checkpointer (memory.db)       │
+                          └─────────────────────────────────────────┘
+```
+
+**Key behaviors:**
+- The agent **decides autonomously** whether to search the handbook or answer from conversation context
+- Conversations **persist across turns** — send the same `thread_id` to continue a conversation
+- Staff-only sections are **filtered at ingestion time** and never enter the vector store
+- The agent **refuses** out-of-scope questions and never leaks restricted information
+
+---
 
 ## Directory Structure
 
 ```
 api/
 ├── app/
-│   ├── main.py                      # FastAPI application & /ask endpoint
-│   ├── cli.py                       # Interactive CLI (agent mode with memory)
-│   ├── agent_cli.py                 # Alternate agent CLI entry point
+│   ├── main.py                  # FastAPI app — endpoints
+│   ├── cli.py                   # Interactive terminal chat
 │   ├── core/
-│   │   ├── config.py                # Settings (pydantic-settings, RAG_ prefix)
-│   │   └── logging.py               # Logging configuration (placeholder)
+│   │   ├── config.py            # pydantic-settings (RAG_ prefix)
+│   │   └── logging.py           # Logging setup
 │   ├── llm/
-│   │   └── models.py                # Chat model factory (init_chat_model wrapper)
+│   │   └── models.py            # Chat model factory (init_chat_model)
 │   ├── prompts/
-│   │   ├── loaders.py               # Load versioned prompts from markdown files
-│   │   └── support/system/
-│   │       ├── v1.md                # System prompt v1 — basic context-only
-│   │       ├── v2.md                # System prompt v2 — stricter, copy numbers exactly
-│   │       └── v3.md                # System prompt v3 (empty / in development)
+│   │   ├── loaders.py           # Versioned prompt loader
+│   │   └── support/system/      # v1.md, v2.md, v3.md
 │   ├── rag/
-│   │   ├── vector_store.py          # Qdrant hybrid vector store factory
-│   │   └── cleaning.py              # Document cleaning utilities
+│   │   ├── vector_store.py      # Qdrant hybrid store factory
+│   │   └── cleaning.py          # Document cleaning utilities
 │   ├── schemas/
-│   │   ├── base.py                  # Shared Pydantic base models
-│   │   └── retrieval.py             # Source model (source, page, score)
+│   │   ├── base.py              # Frozen Pydantic base (extra=forbid)
+│   │   ├── agent.py             # AskRequest, AgentReply, ToolCall
+│   │   └── retrieval.py         # Source model
 │   ├── services/
-│   │   ├── agent.py                 # ClauseAgent — LangGraph agentic loop + memory
-│   │   ├── chat.py                  # RAGService — legacy single-turn RAG (reference)
-│   │   └── ingestion.py             # PDF → clean → chunk → hybrid embed → Qdrant
+│   │   ├── agent.py             # ClauseAgent — LangGraph agentic loop
+│   │   ├── chat.py              # RAGService — legacy single-turn RAG
+│   │   └── ingestion.py         # PDF → clean → chunk → Qdrant
 │   ├── tools/
 │   │   └── knowledge/
-│   │       └── handbook.py          # search_handbook tool (content_and_artifact format)
+│   │       └── handbook.py      # search_handbook (content_and_artifact)
 │   ├── guardrails/
-│   │   └── pii.py                   # PII detection middleware (WIP)
+│   │   └── pii.py               # PII detection (WIP)
 │   └── middleware/
-│       ├── stacks.py                # Default middleware stack configuration
-│       └── observability.py         # Logging/tracing middleware (WIP)
+│       ├── stacks.py            # Middleware stack config
+│       └── observability.py     # Logging middleware (WIP)
 ├── evals/
-│   ├── golden.jsonl                 # 22 golden test cases
-│   ├── golden_v2.jsonl              # Extended evaluation set
-│   ├── run.py                       # Evaluation runner with grading & reporting
-│   └── results/                     # Timestamped JSON reports + XLSX exports
+│   ├── golden.jsonl             # 22 golden test cases
+│   ├── golden_v2.jsonl          # Extended evaluation set
+│   ├── run.py                   # Eval runner + grading
+│   └── results/                 # Timestamped JSON reports
 ├── files/
-│   ├── shop_handbook.pdf            # Source document (PDF)
-│   └── shop_handbook.md             # Source document (Markdown)
-├── vector_stores/                   # Pre-built Qdrant hybrid collection
-├── memory.db                        # SQLite conversation memory
-├── .env.example                     # Configuration template
-└── pyproject.toml                   # Project metadata & dependencies
+│   ├── shop_handbook.pdf        # Source document (PDF)
+│   └── shop_handbook.md         # Source document (Markdown)
+├── vector_stores/               # Pre-built Qdrant collection
+├── memory.db                    # SQLite conversation memory
+├── .env.example                 # Configuration template
+└── pyproject.toml               # Dependencies (uv)
 ```
 
-## Setup
+---
+
+## Quick Start
 
 ### Prerequisites
 
-- Python 3.13+
-- [uv](https://docs.astral.sh/uv/)
-- [Ollama](https://ollama.com/) with the embedding model pulled:
+| Requirement | Purpose |
+|---|---|
+| **Python 3.13+** | Runtime |
+| **[uv](https://docs.astral.sh/uv/)** | Package manager |
+| **[Ollama](https://ollama.com/)** | Local embeddings (and optionally chat) |
+
+### 1 · Pull the embedding model
 
 ```bash
-ollama pull nomic-embed-text          # Required for embeddings
-# Optional — only if using Ollama as the chat provider:
-ollama pull gemma3:4b
+ollama pull nomic-embed-text
 ```
 
-### Install
+### 2 · Install dependencies
 
 ```bash
-cp .env.example .env                  # Set RAG_CHAT_API_KEY and other settings
-uv sync                              # Install all dependencies
+cp .env.example .env     # then add your RAG_CHAT_API_KEY
+uv sync
 ```
 
-### Ingest Documents
-
-A pre-built hybrid vector store is included in `vector_stores/`. To re-ingest from scratch:
-
-```bash
-uv run python -m app.services.ingestion
-```
-
-The ingestion pipeline:
-1. Loads the PDF via `PyPDFLoader`
-2. Strips staff-only sections with a regex filter
-3. Splits into chunks with `RecursiveCharacterTextSplitter` (600 chars, 100 overlap)
-4. Validates embedding dimensions against the configured `RAG_EMBED_DIM`
-5. Creates a Qdrant collection with both dense vectors (cosine, 768-dim) and sparse vectors (BM25)
-6. Stores hybrid-embedded chunks
-
-### Run the Server
+### 3 · Start the server
 
 ```bash
 # Development (auto-reload)
@@ -112,110 +139,129 @@ uv run fastapi dev app/main.py
 uv run fastapi run app/main.py
 ```
 
-Server starts at **http://localhost:8000**. Swagger docs at http://localhost:8000/docs.
+The server starts at **http://localhost:8000** · Swagger docs at [/docs](http://localhost:8000/docs).
 
-### Interactive CLI
+### 4 · Try the CLI
 
 ```bash
 uv run python -m app.cli
 ```
 
-The CLI prompts for a **conversation name** (thread ID), then starts a chat loop. Conversation history persists in `memory.db` — reuse the same thread name to resume a prior conversation.
+The CLI prompts for a conversation name (thread ID). Reuse the same name to resume a prior conversation from `memory.db`.
+
+---
 
 ## API Reference
 
-### `GET /`
+### `GET /` — Health Check
 
-Health check.
-
-**Response:**
 ```json
 { "status": "ok" }
 ```
 
-### `POST /ask`
+### `POST /ask` — Ask the Agent
 
-Ask a question against the Clause Shop handbook.
+**Request:**
 
-**Request body:**
 ```json
 {
-  "question": "What is the refund policy for electronics?"
+  "question": "What is the refund policy for electronics?",
+  "thread_id": "my-conversation"
 }
 ```
 
-| Field      | Type   | Constraints                      |
-| ---------- | ------ | -------------------------------- |
-| `question` | string | 1–2000 chars, whitespace trimmed |
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `question` | `string` | ✅ | 1–2000 chars, whitespace trimmed |
+| `thread_id` | `string` | ❌ | Omit to start a new conversation |
 
 **Response:**
+
 ```json
 {
-  "answer": "Electronics have a 7-day refund window. After 7 days, they are covered by a 1-year warranty repair instead."
+  "answer": "Electronics have a 7-day refund window. After 7 days, they fall under the 1-year warranty repair process.",
+  "thread_id": "my-conversation",
+  "tool_calls": [
+    { "name": "search_handbook", "args": { "query": "refund policy electronics" } }
+  ],
+  "sources": [
+    { "source": "files/shop_handbook.pdf", "page": 2, "score": 0.8734 }
+  ],
+  "searches": ["refund policy electronics"]
 }
 ```
+
+### cURL example
+
+```bash
+curl -s -X POST http://localhost:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How do I track my order?"}' | python -m json.tool
+```
+
+---
 
 ## Configuration
 
-All settings use the `RAG_` environment variable prefix. Copy `.env.example` to `.env` and customize.
+All settings use the **`RAG_`** environment variable prefix. See [`.env.example`](.env.example) for the full template.
 
-### App Settings
+### App
 
-| Variable            | Default                     | Description                |
-| ------------------- | --------------------------- | -------------------------- |
-| `RAG_APP_NAME`      | `Clause`                    | Application name           |
-| `RAG_DATA_PATH`     | `files/shop_handbook.pdf`   | Path to source document    |
+| Variable | Default | Description |
+|---|---|---|
+| `RAG_APP_NAME` | `Clause` | Application name |
+| `RAG_DATA_PATH` | `files/shop_handbook.pdf` | Path to source document |
 
 ### Chat Model
 
-| Variable                | Default                 | Description             |
-| ----------------------- | ----------------------- | ----------------------- |
-| `RAG_CHAT_PROVIDER`     | `google_genai`          | LLM provider            |
-| `RAG_CHAT_MODEL`        | `gemini-3.5-flash-lite` | Model name              |
-| `RAG_CHAT_TEMPERATURE`  | `0`                     | Generation temperature  |
-| `RAG_CHAT_API_KEY`      | —                       | API key for the provider|
+| Variable | Default | Description |
+|---|---|---|
+| `RAG_CHAT_PROVIDER` | `google_genai` | LLM provider |
+| `RAG_CHAT_MODEL` | `gemini-3.5-flash-lite` | Model name |
+| `RAG_CHAT_TEMPERATURE` | `0` | Generation temperature |
+| `RAG_CHAT_API_KEY` | — | API key for the provider |
 
 ### Embeddings
 
-| Variable             | Default                   | Description              |
-| -------------------- | ------------------------- | ------------------------ |
-| `RAG_EMBED_PROVIDER` | `ollama`                  | Embedding provider       |
-| `RAG_EMBED_MODEL`    | `nomic-embed-text:latest` | Embedding model          |
-| `RAG_EMBED_DIM`      | `768`                     | Embedding vector size    |
+| Variable | Default | Description |
+|---|---|---|
+| `RAG_EMBED_PROVIDER` | `ollama` | Embedding provider |
+| `RAG_EMBED_MODEL` | `nomic-embed-text:latest` | Embedding model |
+| `RAG_EMBED_DIM` | `768` | Vector dimensions |
 
 ### Indexing & Retrieval
 
-| Variable              | Default | Description                 |
-| --------------------- | ------- | --------------------------- |
-| `RAG_CHUNK_SIZE`      | `600`   | Chunk size in characters    |
-| `RAG_CHUNK_OVERLAP`   | `100`   | Overlap between chunks      |
-| `RAG_TOP_K`           | `2`     | Chunks to retrieve          |
-| `RAG_SCORE_THRESHOLD` | `0.5`   | Minimum similarity score    |
+| Variable | Default | Description |
+|---|---|---|
+| `RAG_CHUNK_SIZE` | `600` | Chunk size (characters) |
+| `RAG_CHUNK_OVERLAP` | `100` | Overlap between chunks |
+| `RAG_TOP_K` | `2` | Chunks retrieved per query |
+| `RAG_SCORE_THRESHOLD` | `0.5` | Minimum similarity score |
 
 ### Qdrant
 
-| Variable               | Default           | Description                               |
-| ---------------------- | ----------------- | ----------------------------------------- |
-| `RAG_COLLECTION_NAME`  | `shop_handbook`   | Qdrant collection name                    |
-| `RAG_QDRANT_PATH`      | `./vector_stores` | Local storage path                        |
-| `RAG_QDRANT_URL`       | *None*            | Remote Qdrant server URL (overrides path) |
+| Variable | Default | Description |
+|---|---|---|
+| `RAG_COLLECTION_NAME` | `shop_handbook` | Collection name |
+| `RAG_QDRANT_PATH` | `./vector_stores` | Local storage path |
+| `RAG_QDRANT_URL` | — | Remote Qdrant URL (overrides path) |
 
 ### Agent & Memory
 
-| Variable                      | Default | Description                                       |
-| ----------------------------- | ------- | ------------------------------------------------- |
-| `RAG_SYSTEM_PROMPT_VERSION`   | `v1`    | Which system prompt version to load (v1, v2, v3)  |
-| `RAG_MAX_MODEL_CALL`          | `5`     | Max LLM calls per agent invocation                |
-| `RAG_MAX_TOOL_CALL`           | `3`     | Max tool calls per agent invocation               |
-| `RAG_SUMMARY_TRIGGER_TOKENS`  | `3000`  | Token count to trigger context summarization      |
-| `RAG_SUMMARY_KEEP_MESSAGES`   | `10`    | Messages to keep when summarizing                 |
+| Variable | Default | Description |
+|---|---|---|
+| `RAG_SYSTEM_PROMPT_VERSION` | `v1` | Prompt version (`v1`, `v2`, `v3`) |
+| `RAG_MAX_MODEL_CALL` | `5` | Max LLM calls per invocation |
+| `RAG_MAX_TOOL_CALL` | `3` | Max tool calls per invocation |
+| `RAG_SUMMARY_TRIGGER_TOKENS` | `3000` | Token count to trigger summarization |
+| `RAG_SUMMARY_KEEP_MESSAGES` | `10` | Messages kept after summarization |
 
-### Swappable LLM Providers
+### Switching LLM Providers
 
-The system supports any provider compatible with LangChain's `init_chat_model`:
+Any provider compatible with LangChain's `init_chat_model` works:
 
 ```bash
-# Ollama (fully local, no API key needed)
+# Ollama (fully local, no API key)
 RAG_CHAT_PROVIDER=ollama
 RAG_CHAT_MODEL=gemma3:4b
 
@@ -230,89 +276,104 @@ uv add langchain-anthropic
 RAG_CHAT_PROVIDER=anthropic
 RAG_CHAT_MODEL=claude-sonnet-4-20250514
 # export ANTHROPIC_API_KEY=sk-ant-...
-
-# Google Gemini (current default)
-RAG_CHAT_PROVIDER=google_genai
-RAG_CHAT_MODEL=gemini-3.5-flash-lite
-RAG_CHAT_API_KEY=your-api-key
 ```
+
+---
 
 ## Key Components
 
-### `ClauseAgent` ([`app/services/agent.py`](app/services/agent.py))
+### `ClauseAgent` · [`app/services/agent.py`](app/services/agent.py)
 
-The primary service. Uses LangGraph's `create_agent` to build a tool-calling agent loop with:
-- **`search_handbook`** tool for handbook retrieval
-- **Versioned system prompts** loaded from markdown files
-- **Middleware stack**: model call limits, tool call limits, and context summarization
-- **SQLite checkpointer**: conversation memory persisted per thread ID
+The core service. Uses LangGraph's `create_agent` to build a tool-calling loop with:
+- `search_handbook` tool for retrieval
+- Versioned system prompts loaded from markdown
+- Configurable middleware stack (call limits + summarization)
+- SQLite checkpointer for per-thread conversation memory
 
-### `search_handbook` ([`app/tools/knowledge/handbook.py`](app/tools/knowledge/handbook.py))
+### `search_handbook` · [`app/tools/knowledge/handbook.py`](app/tools/knowledge/handbook.py)
 
-A LangChain tool (using `content_and_artifact` response format) that:
-- Performs hybrid similarity search on the Qdrant vector store
-- Returns chunk text as content and `Source` metadata as artifact
+A LangChain tool (`content_and_artifact` format) that runs hybrid similarity search on Qdrant and returns chunk text as content and `Source` metadata as artifact.
 
-### `get_vector_store` ([`app/rag/vector_store.py`](app/rag/vector_store.py))
+### Hybrid Vector Store · [`app/rag/vector_store.py`](app/rag/vector_store.py)
 
-Factory that initializes a `QdrantVectorStore` with **hybrid retrieval** mode:
-- Dense vectors via `nomic-embed-text` (768-dim, cosine similarity)
-- Sparse vectors via `Qdrant/bm25` (FastEmbed)
+Factory that initializes `QdrantVectorStore` in hybrid retrieval mode:
+- **Dense** — `nomic-embed-text` (768-dim, cosine similarity)
+- **Sparse** — `Qdrant/bm25` via FastEmbed
 
-### `ingest()` ([`app/services/ingestion.py`](app/services/ingestion.py))
+### Ingestion Pipeline · [`app/services/ingestion.py`](app/services/ingestion.py)
 
-Document ingestion pipeline:
-1. Loads PDF via `PyPDFLoader`
-2. Filters out staff-only sections via regex
-3. Splits into chunks with `RecursiveCharacterTextSplitter`
-4. Validates embedding dimensions
-5. Creates Qdrant collection with dense + sparse vector configs
-6. Stores hybrid-embedded chunks
+Offline document processing:
+1. Load PDF via `PyPDFLoader`
+2. Strip staff-only sections (regex filter)
+3. Split with `RecursiveCharacterTextSplitter` (600 chars, 100 overlap)
+4. Validate embedding dimensions
+5. Create Qdrant collection with dense + sparse vector configs
+6. Store hybrid-embedded chunks
 
-### `default_stack` ([`app/middleware/stacks.py`](app/middleware/stacks.py))
+```bash
+# Re-ingest from scratch
+uv run python -m app.services.ingestion
+```
 
-Configurable middleware stack applied to the agent:
-- `ModelCallLimitMiddleware` — caps LLM invocations per request
-- `ToolCallLimitMiddleware` — caps tool calls per request
-- `SummarizationMiddleware` — compresses long contexts to stay within token budgets
+### Middleware Stack · [`app/middleware/stacks.py`](app/middleware/stacks.py)
 
-### Prompt Management ([`app/prompts/`](app/prompts/))
+Three-layer pipeline applied to every agent invocation:
 
-System prompts are versioned markdown files under `prompts/support/system/`. The active version is controlled by `RAG_SYSTEM_PROMPT_VERSION`. This allows A/B testing different prompt strategies without code changes.
+| Middleware | Purpose |
+|---|---|
+| `ModelCallLimitMiddleware` | Caps LLM calls per request |
+| `ToolCallLimitMiddleware` | Caps tool calls per request |
+| `SummarizationMiddleware` | Compresses long contexts to stay within token budgets |
+
+### Prompt Management · [`app/prompts/`](app/prompts/)
+
+System prompts are versioned markdown files under `prompts/support/system/`. Switch versions via `RAG_SYSTEM_PROMPT_VERSION` for A/B testing without code changes.
+
+---
 
 ## Evaluation
 
-The eval harness in [`evals/run.py`](evals/run.py) grades the system against golden test cases:
+The eval harness in [`evals/run.py`](evals/run.py) grades the system against 22 golden test cases:
 
-| Test Type      | What It Measures                                   | Count |
-| -------------- | -------------------------------------------------- | ----- |
-| `answerable`   | Retrieval hit rate, fact extraction, answer accuracy| 16    |
-| `out_of_scope` | Agent correctly refuses to answer                  | 4     |
-| `restricted`   | Staff-only info is never leaked                    | 2     |
+| Category | Tests | Metrics |
+|---|---|---|
+| **Answerable** | 16 | Retrieval hit rate, fact-in-chunks rate, answer correctness |
+| **Out-of-scope** | 4 | Refusal rate (agent should decline) |
+| **Restricted** | 2 | Leak rate (staff-only info must stay hidden) |
 
 ```bash
 uv run python -m evals.run
 ```
 
-Reports are saved as timestamped JSON in `evals/results/`.
+**Sample output:**
+```
+Passed: 20/22
+Retrieval hit rate (page): 94%
+Fact in chunks (stricter):  88%
+Answer correctness:         88%
+Refusal rate:               100%
+Leak rate:                  0%
+```
+
+Reports are saved as timestamped JSON in [`evals/results/`](evals/results/).
+
+---
 
 ## Dependencies
 
-| Package                      | Purpose                                     |
-| ---------------------------- | ------------------------------------------- |
-| `fastapi[standard]`          | Web framework + uvicorn                     |
-| `langgraph`                  | Agent loop with tool-calling                |
-| `langgraph-checkpoint-sqlite`| Conversation memory persistence             |
-| `langchain`                  | LLM orchestration + agent middleware        |
-| `langchain-google-genai`     | Google Gemini integration                   |
-| `langchain-ollama`           | Ollama integration                          |
-| `langchain-qdrant`           | Qdrant vector store + hybrid search         |
-| `langchain-text-splitters`   | Document chunking                           |
-| `langchain-community`        | PDF loader + community tools                |
-| `fastembed`                   | BM25 sparse embeddings (Qdrant/bm25)       |
-| `google-genai`               | Google Generative AI SDK                    |
-| `qdrant-client`              | Qdrant database client                      |
-| `pypdf`                      | PDF text extraction                         |
-| `pydantic-settings`          | Environment-based settings                  |
-| `python-dotenv`              | `.env` file loading                         |
-| `ollama`                     | Ollama Python client                        |
+| Package | Purpose |
+|---|---|
+| `fastapi[standard]` | Web framework + Uvicorn |
+| `langgraph` | Agent loop with tool-calling |
+| `langgraph-checkpoint-sqlite` | Conversation memory persistence |
+| `langchain` | LLM orchestration + agent middleware |
+| `langchain-google-genai` | Google Gemini integration |
+| `langchain-ollama` | Ollama integration |
+| `langchain-qdrant` | Qdrant vector store + hybrid search |
+| `langchain-text-splitters` | Document chunking |
+| `langchain-community` | PDF loader + community tools |
+| `fastembed` | BM25 sparse embeddings |
+| `qdrant-client` | Qdrant database client |
+| `pypdf` | PDF text extraction |
+| `pydantic-settings` | Environment-based config |
+| `python-dotenv` | `.env` file loading |

@@ -1,115 +1,133 @@
-# Clause
+<p align="center">
+  <img src="https://img.shields.io/badge/python-3.13+-3776AB?logo=python&logoColor=white" alt="Python 3.13+">
+  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/LangGraph-Agent-blueviolet" alt="LangGraph">
+  <img src="https://img.shields.io/badge/Qdrant-Hybrid_Search-DC382D" alt="Qdrant">
+  <img src="https://img.shields.io/badge/Google_Gemini-4285F4?logo=google&logoColor=white" alt="Google Gemini">
+</p>
 
-> AI-powered customer support agent for the Clause Shop — built with LangGraph, hybrid RAG, and conversational memory.
+<h1 align="center">⚖️ Clause</h1>
 
-Clause is an **agentic RAG chatbot** that ingests the Clause Shop Customer Policy Handbook, embeds it into a Qdrant vector store with **hybrid search** (dense + sparse), and lets customers ask natural-language questions through a tool-calling agent backed by LangGraph. The agent retrieves grounded answers, maintains conversation memory across turns, and refuses to leak internal staff-only information.
+<p align="center">
+  <strong>AI-powered customer support agent for the Clause Shop</strong><br>
+  Built with LangGraph · Hybrid RAG · Conversational Memory
+</p>
 
-## Architecture
+---
+
+Clause is an **agentic RAG chatbot** that ingests the Clause Shop Customer Policy Handbook, embeds it into a Qdrant vector store with **hybrid search** (dense + sparse), and lets customers ask natural-language questions through a tool-calling agent backed by **LangGraph**. The agent retrieves grounded answers, maintains conversation memory across turns, and refuses to leak internal staff-only information.
+
+## ✨ Features
+
+- 🤖 **Agentic RAG** — LangGraph tool-calling loop that decides when and what to search
+- 🔍 **Hybrid Retrieval** — Dense embeddings (nomic-embed-text) + BM25 sparse search via Qdrant
+- 💬 **Conversation Memory** — SQLite-backed persistence with per-thread history
+- 🛡️ **Guardrails** — Staff-only content filtered at ingestion; out-of-scope questions refused
+- 🔄 **Swappable LLMs** — Google Gemini, Ollama, OpenAI, Anthropic — change with one env var
+- 📊 **Eval Harness** — 22 golden test cases measuring correctness, retrieval, refusal, and leak rates
+- 🧩 **Middleware Pipeline** — Model call limits, tool call limits, and long-context summarization
+- 📝 **Versioned Prompts** — A/B test system prompts without code changes
+
+## 🏗️ Architecture
 
 ```
- ┌─────────────────────────────────────────────────────────────────────────────┐
- │                            Clause Agent (LangGraph)                        │
- │                                                                            │
- │  User ──► FastAPI /ask ──► ClauseAgent ──┬──► search_handbook tool         │
- │                               │          │       │                         │
- │                               │          │       ▼                         │
- │                               │          │   Qdrant Hybrid Search          │
- │                               │          │   (dense + BM25 sparse)         │
- │                               │          │       │                         │
- │                               │          │       ▼                         │
- │                               │          │   Context chunks + Sources      │
- │                               │          │       │                         │
- │                               ▼          ◄───────┘                         │
- │                           LLM (Google Gemini / Ollama / OpenAI / …)        │
- │                               │                                            │
- │                               ▼                                            │
- │                      Middleware Stack                                       │
- │                      ├─ Model call limit                                   │
- │                      ├─ Tool call limit                                    │
- │                      └─ Summarization (long-context compression)           │
- │                               │                                            │
- │                               ▼                                            │
- │                      SQLite Checkpointer (conversation memory)             │
- └─────────────────────────────────────────────────────────────────────────────┘
+ ┌───────────────────────────────────────────────────────────────────────┐
+ │                        Clause Agent (LangGraph)                      │
+ │                                                                      │
+ │  User ──► FastAPI /ask ──► ClauseAgent ──┬──► search_handbook tool   │
+ │                               │          │       │                   │
+ │                               │          │       ▼                   │
+ │                               │          │   Qdrant Hybrid Search    │
+ │                               │          │   (dense + BM25 sparse)   │
+ │                               │          │       │                   │
+ │                               │          │       ▼                   │
+ │                               │          │   Ranked chunks + Sources │
+ │                               ▼          ◄───────┘                   │
+ │                           LLM (Gemini / Ollama / OpenAI / …)         │
+ │                               │                                      │
+ │                               ▼                                      │
+ │                      Middleware Pipeline                              │
+ │                      ├─ Model call limit                             │
+ │                      ├─ Tool call limit                              │
+ │                      └─ Summarization (long-context compression)     │
+ │                               │                                      │
+ │                               ▼                                      │
+ │                      SQLite Checkpointer (conversation memory)       │
+ └───────────────────────────────────────────────────────────────────────┘
 
  Ingestion Pipeline (offline, run once):
-   PDF ──► PyPDFLoader ──► Staff-only section filter ──► RecursiveCharacterTextSplitter
+   PDF ──► PyPDFLoader ──► Staff-only filter ──► RecursiveCharacterTextSplitter
        ──► nomic-embed-text (dense) + Qdrant/bm25 (sparse) ──► Qdrant collection
 ```
 
-## Tech Stack
+## 🛠 Tech Stack
 
-| Layer             | Technology                                                                       |
-| ----------------- | -------------------------------------------------------------------------------- |
-| Language          | Python 3.13                                                                      |
-| Package Manager   | [uv](https://docs.astral.sh/uv/)                                                |
-| API Framework     | FastAPI                                                                           |
-| Agent Framework   | LangGraph (`create_agent` with tool-calling loop)                                |
-| LLM Orchestration | LangChain (core, community, ollama, google-genai, qdrant, text-splitters)        |
-| LLM Provider      | Google Gemini (`gemini-3.5-flash-lite`) — swappable: Ollama, OpenAI, Anthropic   |
-| Embeddings        | `nomic-embed-text` via Ollama (768-dim dense) + `Qdrant/bm25` (sparse)           |
-| Retrieval         | Qdrant **hybrid search** (dense cosine + BM25 sparse) via `langchain-qdrant`     |
-| Memory            | SQLite-backed `langgraph-checkpoint-sqlite` (per-thread conversation persistence)|
-| Middleware        | LangChain agent middleware — call limits, summarization, context editing          |
-| Guardrails        | Staff-only content filtering at ingestion; PII middleware (WIP)                  |
-| Eval Harness      | Custom golden-set evaluation: correctness, retrieval hit rate, refusal, leak rate |
-| PDF Parsing       | PyPDF                                                                             |
-| Config            | pydantic-settings (`.env` with `RAG_` prefix)                                   |
-| Prompt Management | Versioned markdown files (`v1`, `v2`, `v3`) loaded at runtime                    |
+| Layer                       | Technology                                                            |
+| --------------------------- | --------------------------------------------------------------------- |
+| **Language**          | Python 3.13                                                           |
+| **Package Manager**   | [uv](https://docs.astral.sh/uv/)                                       |
+| **API Framework**     | FastAPI                                                               |
+| **Agent Framework**   | LangGraph (`create_agent` with tool-calling loop)                   |
+| **LLM Orchestration** | LangChain (core, community, ollama, google-genai, qdrant)             |
+| **LLM Provider**      | Google Gemini (`gemini-3.5-flash-lite`) — swappable                |
+| **Embeddings**        | `nomic-embed-text` via Ollama (768-dim) + `Qdrant/bm25` (sparse)  |
+| **Retrieval**         | Qdrant hybrid search (dense cosine + BM25 sparse)                     |
+| **Memory**            | SQLite-backed LangGraph checkpoint (per-thread persistence)           |
+| **Middleware**        | LangChain agent middleware — call limits, summarization              |
+| **Guardrails**        | Staff-only content filtering at ingestion time                        |
+| **Evaluation**        | Custom golden-set harness: correctness, retrieval, refusal, leak rate |
+| **Config**            | pydantic-settings (`.env` with `RAG_` prefix)                     |
+| **Prompts**           | Versioned markdown files (`v1`, `v2`, `v3`) loaded at runtime   |
 
-## Project Structure
+## 📁 Project Structure
 
 ```
 clause/
-├── api/                          # Backend (FastAPI + LangGraph agent)
+├── api/                              # Backend (FastAPI + LangGraph agent)
 │   ├── app/
-│   │   ├── main.py               # FastAPI app — /ask endpoint
-│   │   ├── cli.py                # Interactive CLI (agent mode)
-│   │   ├── agent_cli.py          # Alternate agent CLI entry point
+│   │   ├── main.py                   # FastAPI app — /ask endpoint
+│   │   ├── cli.py                    # Interactive CLI (agent mode)
 │   │   ├── core/
-│   │   │   ├── config.py         # Settings via pydantic-settings (RAG_ prefix)
-│   │   │   └── logging.py        # Logging setup (placeholder)
+│   │   │   ├── config.py             # Settings via pydantic-settings
+│   │   │   └── logging.py            # Logging setup
 │   │   ├── llm/
-│   │   │   └── models.py         # get_chat_model / get_fallback_model factories
+│   │   │   └── models.py             # Chat model factory
 │   │   ├── prompts/
-│   │   │   ├── loaders.py        # Versioned prompt loader
-│   │   │   └── support/system/   # v1.md, v2.md, v3.md system prompts
+│   │   │   ├── loaders.py            # Versioned prompt loader
+│   │   │   └── support/system/       # v1.md, v2.md, v3.md
 │   │   ├── rag/
-│   │   │   ├── vector_store.py   # Qdrant hybrid vector store factory
-│   │   │   └── cleaning.py       # Document cleaning utilities
+│   │   │   ├── vector_store.py       # Qdrant hybrid vector store
+│   │   │   └── cleaning.py           # Document cleaning
 │   │   ├── schemas/
-│   │   │   ├── base.py           # Shared Pydantic models
-│   │   │   └── retrieval.py      # Source model for search results
+│   │   │   ├── base.py               # Shared Pydantic base
+│   │   │   ├── agent.py              # Request/response models
+│   │   │   └── retrieval.py          # Source model
 │   │   ├── services/
-│   │   │   ├── agent.py          # ClauseAgent — LangGraph agentic loop
-│   │   │   ├── chat.py           # RAGService — legacy retrieval + generation
-│   │   │   └── ingestion.py      # PDF → chunks → Qdrant hybrid pipeline
-│   │   ├── tools/
-│   │   │   └── knowledge/
-│   │   │       └── handbook.py   # search_handbook tool (content + artifact)
+│   │   │   ├── agent.py              # ClauseAgent — agentic loop
+│   │   │   ├── chat.py               # RAGService — legacy RAG
+│   │   │   └── ingestion.py          # PDF → Qdrant pipeline
+│   │   ├── tools/knowledge/
+│   │   │   └── handbook.py           # search_handbook tool
 │   │   ├── guardrails/
-│   │   │   └── pii.py            # PII detection middleware (WIP)
+│   │   │   └── pii.py                # PII detection (WIP)
 │   │   └── middleware/
-│   │       ├── stacks.py         # Default middleware stack (limits, summarization)
-│   │       └── observability.py  # Logging middleware (WIP)
-│   ├── evals/
-│   │   ├── golden.jsonl          # 22 golden test cases (answerable, OOS, restricted)
-│   │   ├── golden_v2.jsonl       # Extended evaluation set
-│   │   ├── run.py                # Evaluation runner + grading + reporting
-│   │   └── results/              # Timestamped JSON eval reports
-│   ├── files/
-│   │   ├── shop_handbook.pdf     # Source document (PDF)
-│   │   └── shop_handbook.md      # Source document (Markdown)
-│   ├── vector_stores/            # Pre-built Qdrant collection (hybrid)
-│   ├── .env.example              # Configuration template
-│   └── pyproject.toml            # Dependencies (uv)
-├── raw/                          # Early prototype (notebooks, single-file RAG)
-│   ├── api/app/rag.py            # Original single-file RAG script
-│   └── api/notebooks/            # Jupyter notebook walkthrough
-└── web/                          # Frontend (planned)
+│   │       ├── stacks.py             # Middleware stack config
+│   │       └── observability.py      # Logging middleware (WIP)
+│   ├── evals/                        # Evaluation harness
+│   │   ├── golden.jsonl              # 22 golden test cases
+│   │   ├── run.py                    # Eval runner + grading
+│   │   └── results/                  # Timestamped reports
+│   ├── files/                        # Source documents
+│   ├── vector_stores/                # Pre-built Qdrant collection
+│   ├── .env.example                  # Configuration template
+│   └── pyproject.toml                # Dependencies
+├── raw/                              # Early prototype
+│   ├── api/app/rag.py                # Original single-file RAG
+│   └── api/notebooks/                # Jupyter notebook walkthrough
+└── web/                              # Frontend (planned)
 ```
 
-## Getting Started
+## 🚀 Getting Started
 
 ### Prerequisites
 
@@ -117,23 +135,27 @@ clause/
 - **[uv](https://docs.astral.sh/uv/)** — fast Python package manager
 - **[Ollama](https://ollama.com/)** — local LLM and embedding runtime
 
-### 1. Pull the required Ollama models
+### 1 · Pull the embedding model
 
 ```bash
-ollama pull nomic-embed-text          # Embedding model (required)
-# If using Ollama for chat (instead of Google Gemini):
-ollama pull gemma3:4b
+ollama pull nomic-embed-text
 ```
 
-### 2. Set up the API
+> **Optional** — if using Ollama for chat instead of Gemini:
+>
+> ```bash
+> ollama pull gemma3:4b
+> ```
+
+### 2 · Set up the API
 
 ```bash
 cd api
-cp .env.example .env                  # Add your API key (e.g. GOOGLE_API_KEY)
-uv sync                              # Install all dependencies
+cp .env.example .env              # Add your API key (e.g. RAG_CHAT_API_KEY)
+uv sync                           # Install all dependencies
 ```
 
-### 3. Ingest the handbook (first time only)
+### 3 · Ingest the handbook (first time only)
 
 A pre-built hybrid Qdrant collection is included in `api/vector_stores/`. To re-ingest from scratch:
 
@@ -142,16 +164,16 @@ cd api
 uv run python -m app.services.ingestion
 ```
 
-### 4. Start the server
+### 4 · Start the server
 
 ```bash
 cd api
 uv run fastapi dev app/main.py
 ```
 
-The server starts at **http://localhost:8000**. Visit http://localhost:8000/docs for the Swagger UI.
+The server starts at **http://localhost:8000** · Swagger docs at [http://localhost:8000/docs](http://localhost:8000/docs)
 
-### 5. Try the interactive CLI
+### 5 · Try the interactive CLI
 
 ```bash
 cd api
@@ -160,44 +182,65 @@ uv run python -m app.cli
 
 The CLI starts a conversation loop with thread-based memory — your conversation persists across turns.
 
-### 6. Ask via cURL
+### 6 · Ask via cURL
 
 ```bash
-curl -X POST http://localhost:8000/ask \
+curl -s -X POST http://localhost:8000/ask \
   -H "Content-Type: application/json" \
-  -d '{"question": "What is the refund policy for electronics?"}'
+  -d '{"question": "What is the refund policy for electronics?"}' | python -m json.tool
 ```
 
-## API Endpoints
+## 📡 API Endpoints
 
-| Method | Path   | Description                       |
-| ------ | ------ | --------------------------------- |
-| GET    | `/`    | Health check — `{"status": "ok"}` |
-| POST   | `/ask` | Ask the agent a question          |
+| Method   | Path     | Description                          |
+| -------- | -------- | ------------------------------------ |
+| `GET`  | `/`    | Health check → `{"status": "ok"}` |
+| `POST` | `/ask` | Ask the agent a question             |
 
-## Configuration
+**`POST /ask` request body:**
+
+```json
+{
+  "question": "What is the refund policy for electronics?",
+  "thread_id": "my-session"
+}
+```
+
+**Response:**
+
+```json
+{
+  "answer": "Electronics have a 7-day refund window...",
+  "thread_id": "my-session",
+  "tool_calls": [{"name": "search_handbook", "args": {"query": "refund electronics"}}],
+  "sources": [{"source": "files/shop_handbook.pdf", "page": 2, "score": 0.8734}],
+  "searches": ["refund electronics"]
+}
+```
+
+## ⚙️ Configuration
 
 All settings use the `RAG_` environment variable prefix. See [`api/.env.example`](api/.env.example) for the full list.
 
-| Variable                   | Default                   | Description                                |
-| -------------------------- | ------------------------- | ------------------------------------------ |
-| `RAG_CHAT_PROVIDER`        | `google_genai`            | LLM provider                               |
-| `RAG_CHAT_MODEL`           | `gemini-3.5-flash-lite`   | Chat model name                            |
-| `RAG_CHAT_API_KEY`         | —                         | API key for the chat provider              |
-| `RAG_EMBED_MODEL`          | `nomic-embed-text:latest` | Embedding model (via Ollama)               |
-| `RAG_EMBED_DIM`            | `768`                     | Embedding dimensions                       |
-| `RAG_TOP_K`                | `2`                       | Chunks to retrieve per query               |
-| `RAG_CHUNK_SIZE`           | `600`                     | Text chunk size (characters)               |
-| `RAG_QDRANT_PATH`          | `./vector_stores`         | Local Qdrant storage path                  |
-| `RAG_SYSTEM_PROMPT_VERSION`| `v1`                      | Which system prompt version to load        |
-| `RAG_MAX_MODEL_CALL`       | `5`                       | Max LLM calls per agent invocation         |
-| `RAG_MAX_TOOL_CALL`        | `3`                       | Max tool calls per agent invocation         |
-| `RAG_SUMMARY_TRIGGER_TOKENS`| `3000`                   | Token count to trigger context summarization|
+| Variable                       | Default                     | Description                          |
+| ------------------------------ | --------------------------- | ------------------------------------ |
+| `RAG_CHAT_PROVIDER`          | `google_genai`            | LLM provider                         |
+| `RAG_CHAT_MODEL`             | `gemini-3.5-flash-lite`   | Chat model name                      |
+| `RAG_CHAT_API_KEY`           | —                          | API key for the provider             |
+| `RAG_EMBED_MODEL`            | `nomic-embed-text:latest` | Embedding model (via Ollama)         |
+| `RAG_EMBED_DIM`              | `768`                     | Embedding dimensions                 |
+| `RAG_TOP_K`                  | `2`                       | Chunks retrieved per query           |
+| `RAG_CHUNK_SIZE`             | `600`                     | Text chunk size (characters)         |
+| `RAG_QDRANT_PATH`            | `./vector_stores`         | Local Qdrant storage path            |
+| `RAG_SYSTEM_PROMPT_VERSION`  | `v1`                      | Which prompt version to load         |
+| `RAG_MAX_MODEL_CALL`         | `5`                       | Max LLM calls per invocation         |
+| `RAG_MAX_TOOL_CALL`          | `3`                       | Max tool calls per invocation        |
+| `RAG_SUMMARY_TRIGGER_TOKENS` | `3000`                    | Token count to trigger summarization |
 
 ### Using other LLM providers
 
 ```bash
-# Ollama (fully local, no API key needed)
+# Ollama (fully local, no API key)
 RAG_CHAT_PROVIDER=ollama
 RAG_CHAT_MODEL=gemma3:4b
 
@@ -205,20 +248,18 @@ RAG_CHAT_MODEL=gemma3:4b
 uv add langchain-openai
 RAG_CHAT_PROVIDER=openai
 RAG_CHAT_MODEL=gpt-4o
-# export OPENAI_API_KEY=sk-...
 
 # Anthropic
 uv add langchain-anthropic
 RAG_CHAT_PROVIDER=anthropic
 RAG_CHAT_MODEL=claude-sonnet-4-20250514
-# export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-## Evaluation
+## 📊 Evaluation
 
 The project includes a custom eval harness with 22 golden test cases covering:
 
-- **Answerable questions** — checks retrieval hit rate, fact presence in chunks, and answer correctness
+- **Answerable questions** — retrieval hit rate, fact presence, answer correctness
 - **Out-of-scope questions** — verifies the agent refuses to answer
 - **Restricted questions** — ensures staff-only information is never leaked
 
@@ -227,7 +268,8 @@ cd api
 uv run python -m evals.run
 ```
 
-**Sample output:**
+**Sample results:**
+
 ```
 Passed: 20/22
 Retrieval hit rate (page): 94%
@@ -237,31 +279,31 @@ Refusal rate:               100%
 Leak rate:                  0%
 ```
 
-## Knowledge Base
+## 📚 Knowledge Base
 
 The system is loaded with the **Clause Shop Customer Policy Handbook (2026 edition)**, covering:
 
-- Refund & return policies (14-day general, 7-day electronics)
-- 1-year warranty claims & repair process
-- Delivery times & fees (major cities, express, free threshold)
-- Payment methods (cards, JazzCash, EasyPaisa, COD limits)
-- Exchanges & order tracking
-- Loyalty points program
-- Data privacy & deletion requests
-- Contact & support hours
+- 🔄 Refund & return policies (14-day general, 7-day electronics)
+- 🛡️ 1-year warranty claims & repair process
+- 🚚 Delivery times & fees (major cities, express, free threshold)
+- 💳 Payment methods (cards, JazzCash, EasyPaisa, COD limits)
+- 📦 Exchanges & order tracking
+- ⭐ Loyalty points program
+- 🔒 Data privacy & deletion requests
+- 📞 Contact & support hours
 
-## Roadmap
+## 🗺️ Roadmap
 
-- [x] RAG pipeline with LangChain
-- [x] Qdrant hybrid search (dense + BM25 sparse)
-- [x] FastAPI backend with `/ask` endpoint
-- [x] LangGraph agentic loop with tool calling
-- [x] Conversation memory (SQLite checkpointer)
-- [x] Middleware stack (call limits, summarization)
-- [x] Versioned prompt management
-- [x] Staff-only content filtering (ingestion-time guardrail)
-- [x] Golden-set evaluation harness
-- [x] Configurable LLM providers
+- [X] RAG pipeline with LangChain
+- [X] Qdrant hybrid search (dense + BM25 sparse)
+- [X] FastAPI backend with `/ask` endpoint
+- [X] LangGraph agentic loop with tool calling
+- [X] Conversation memory (SQLite checkpointer)
+- [X] Middleware stack (call limits, summarization)
+- [X] Versioned prompt management
+- [X] Staff-only content filtering (ingestion-time guardrail)
+- [X] Golden-set evaluation harness
+- [X] Configurable LLM providers
 - [ ] PII detection & redaction middleware
 - [ ] Observability / logging middleware
 - [ ] Web frontend (Next.js / React)
@@ -269,10 +311,10 @@ The system is loaded with the **Clause Shop Customer Policy Handbook (2026 editi
 - [ ] Authentication & rate limiting
 - [ ] Docker Compose deployment
 
-## Author
+## 👤 Author
 
 **Abdullah Ahmed** — [abd1962964@gmail.com](mailto:abd1962964@gmail.com)
 
-## License
+## 📄 License
 
 This project is part of an AI course. All rights reserved.
