@@ -1,21 +1,31 @@
+# 🎧 Clause
+
 <p align="center">
-  <img src="https://img.shields.io/badge/python-3.13+-3776AB?logo=python&logoColor=white" alt="Python 3.13+">
-  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
-  <img src="https://img.shields.io/badge/LangGraph-Agent-blueviolet" alt="LangGraph">
-  <img src="https://img.shields.io/badge/Qdrant-Hybrid_Search-DC382D" alt="Qdrant">
-  <img src="https://img.shields.io/badge/Google_Gemini-4285F4?logo=google&logoColor=white" alt="Google Gemini">
+  <strong>AI-Powered Customer Support Agent → Agentic RAG with Hybrid Search</strong>
 </p>
 
-<h1 align="center">⚖️ Clause</h1>
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.13+-3776AB?logo=python&logoColor=white" alt="Python 3.13+">
+  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/LangGraph-1.2+-blueviolet" alt="LangGraph">
+  <img src="https://img.shields.io/badge/Qdrant-Hybrid_Search-DC382D" alt="Qdrant">
+  <img src="https://img.shields.io/badge/License-All_Rights_Reserved-blue" alt="License">
+</p>
 
 <p align="center">
-  <strong>AI-powered customer support agent for the Clause Shop</strong><br>
-  Built with LangGraph · Hybrid RAG · Conversational Memory
+  An <strong>agentic RAG chatbot</strong> that ingests the Clause Shop Customer Policy Handbook, embeds it into a Qdrant vector store with <strong>hybrid search</strong> (dense + sparse), and lets customers ask natural-language questions through a tool-calling agent backed by <strong>LangGraph</strong> — all running on swappable LLMs with zero vendor lock-in.
+</p>
+
+<p align="center">
+  <a href="#-getting-started">Getting Started</a> ·
+  <a href="#-api-endpoints">API</a> ·
+  <a href="#-configuration">Configuration</a> ·
+  <a href="#-evaluation">Evaluation</a> ·
+  <a href="#-architecture">Architecture</a> ·
+  <a href="#-roadmap">Roadmap</a>
 </p>
 
 ---
-
-Clause is an **agentic RAG chatbot** that ingests the Clause Shop Customer Policy Handbook, embeds it into a Qdrant vector store with **hybrid search** (dense + sparse), and lets customers ask natural-language questions through a tool-calling agent backed by **LangGraph**. The agent retrieves grounded answers, maintains conversation memory across turns, and refuses to leak internal staff-only information.
 
 ## ✨ Features
 

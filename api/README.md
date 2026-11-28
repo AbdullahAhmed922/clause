@@ -1,14 +1,28 @@
+# 🎧 Clause API
+
 <p align="center">
-  <img src="https://img.shields.io/badge/python-3.13+-3776AB?logo=python&logoColor=white" alt="Python 3.13+">
-  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
-  <img src="https://img.shields.io/badge/LangGraph-Agent-blueviolet" alt="LangGraph">
-  <img src="https://img.shields.io/badge/Qdrant-Hybrid_Search-DC382D" alt="Qdrant">
-  <img src="https://img.shields.io/badge/uv-package_manager-6340AC" alt="uv">
+  <strong>Backend Service → LangGraph Agent with Hybrid RAG & Conversation Memory</strong>
 </p>
 
-# 🔧 Clause API
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.13+-3776AB?logo=python&logoColor=white" alt="Python 3.13+">
+  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/LangGraph-1.2+-blueviolet" alt="LangGraph">
+  <img src="https://img.shields.io/badge/Qdrant-Hybrid_Search-DC382D" alt="Qdrant">
+  <img src="https://img.shields.io/badge/uv-Package_Manager-6340AC" alt="uv">
+</p>
 
-> Backend service powering the Clause customer support agent — a tool-calling LangGraph agent with hybrid RAG, conversation memory, and configurable middleware.
+<p align="center">
+  A tool-calling LangGraph agent that retrieves grounded answers from the Clause Shop handbook via Qdrant hybrid search, maintains conversation memory across turns, and applies configurable middleware — all behind a FastAPI endpoint.
+</p>
+
+<p align="center">
+  <a href="#quick-start">Getting Started</a> ·
+  <a href="#api-reference">API Reference</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#evaluation">Evaluation</a> ·
+  <a href="#key-components">Components</a>
+</p>
 
 ---
 
