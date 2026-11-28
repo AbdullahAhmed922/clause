@@ -82,14 +82,15 @@
 # if __name__ == "__main__":
 #     print(ingest(), "chunk indexed!")
 
-from pathlib import Path
 import re
+from pathlib import Path
+
 # from pypdf import PdfReader
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_core.documents import Document
-from langchain_qdrant import QdrantVectorStore , RetrievalMode, FastEmbedSparse
+from langchain_qdrant import FastEmbedSparse, QdrantVectorStore, RetrievalMode
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from qdrant_client.models import Distance, VectorParams,SparseVectorParams
+from qdrant_client.models import Distance, SparseVectorParams, VectorParams
 
 from app.core.config import get_embeddings, get_qdrant_client, get_settings
 

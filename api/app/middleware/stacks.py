@@ -1,13 +1,14 @@
-from langchain.agents.middleware import(
+from langchain.agents.middleware import (
     AgentMiddleware,
     ModelCallLimitMiddleware,
     ModelFallbackMiddleware,
+    SummarizationMiddleware,  # if dont want to save all context
     ToolCallLimitMiddleware,
-    SummarizationMiddleware,
-    ClearToolUsesEdit, ContextEditingMiddleware # if dont want to save all context
 )
+
 from app.core.config import Settings
-from app.llm.models import get_fallback_model, get_chat_model
+from app.llm.models import get_chat_model, get_fallback_model
+
 
 def default_stack(settings: Settings) -> list[AgentMiddleware]:
     stack = [
@@ -23,7 +24,6 @@ def default_stack(settings: Settings) -> list[AgentMiddleware]:
 
     fallback = get_fallback_model(settings)
     if not fallback:
-        stack.append
-        pass
+        stack.append(ModelFallbackMiddleware(fallback))
 
     return stack

@@ -53,11 +53,14 @@
 # def ask_query(body: AskQuestion, req: Request) -> None:
 #     return req.app.state.rag.ask(body.question)
 
-from fastapi import FastAPI,Request
-from typing import Annotated
-from pydantic import BaseModel, StringConstraints
 from contextlib import asynccontextmanager
-from app.services.chat import Answer,RAGService
+from typing import Annotated
+
+from fastapi import FastAPI, Request
+from pydantic import BaseModel, StringConstraints
+
+from app.services.chat import Answer, RAGService
+
 
 @asynccontextmanager
 async def lifespan(app:FastAPI):
@@ -84,4 +87,4 @@ def health() -> dict[str,str]:
 
 @app.post(path="/ask", response_model=Answer)
 def ask_query(body: AskQuestion,req: Request) -> Answer:
-    return req.app.state.rag.ask(body.question)
+    return req.app.state.agent.ask(body.question,body.thread_id)

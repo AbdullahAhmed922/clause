@@ -1,6 +1,9 @@
 from langchain.tools import tool
 from langchain_qdrant import QdrantVectorStore
+
 from app.schemas.retrieval import Source
+
+
 def file_search(store: QdrantVectorStore, top_k: int):
     @tool(response_format="content_and_artifact")
     def search_handbook(query: str):
