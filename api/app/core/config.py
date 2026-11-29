@@ -12,7 +12,7 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="RAG_", env_file=ENV_FILE, extra="ignore"
+        env_prefix="CLAUSE_", env_file=ENV_FILE, extra="ignore"
     )
 
     # App
@@ -49,6 +49,8 @@ class Settings(BaseSettings):
 
     system_prompt_version: str = "v1"
 
+    database_uri: str = ""
+
     # Agent limit
     max_model_call: int = 5
     max_tool_call: int = 3
@@ -56,6 +58,8 @@ class Settings(BaseSettings):
     # Memory:
     summary_trigger_tokens: int = 3000
     summary_keep_messages: int = 10
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
