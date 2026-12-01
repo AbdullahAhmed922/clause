@@ -78,7 +78,7 @@ api/
 │   ├── main.py                  # FastAPI app — endpoints
 │   ├── cli.py                   # Interactive terminal chat
 │   ├── core/
-│   │   ├── config.py            # pydantic-settings (RAG_ prefix)
+│   │   ├── config.py            # pydantic-settings (CLAUSE_ prefix)
 │   │   └── logging.py           # Logging setup
 │   ├── llm/
 │   │   └── models.py            # Chat model factory (init_chat_model)
@@ -97,13 +97,17 @@ api/
 │   │   ├── chat.py              # RAGService — legacy single-turn RAG
 │   │   └── ingestion.py         # PDF → clean → chunk → Qdrant
 │   ├── tools/
-│   │   └── knowledge/
-│   │       └── handbook.py      # search_handbook (content_and_artifact)
+│   │   ├── knowledge/
+│   │   │   └── handbook.py      # search_handbook (content_and_artifact)
+│   │   └── mcp/
+│   │       └── orders.py        # Orders MCPAdapter client
 │   ├── guardrails/
 │   │   └── pii.py               # PII detection (WIP)
 │   └── middleware/
 │       ├── stacks.py            # Middleware stack config
 │       └── observability.py     # Logging middleware (WIP)
+├── mcp_servers/
+│   └── orders_server.py         # FastMCP orders server (PostgreSQL)
 ├── evals/
 │   ├── golden.jsonl             # 22 golden test cases
 │   ├── golden_v2.jsonl          # Extended evaluation set
@@ -139,7 +143,7 @@ ollama pull nomic-embed-text
 ### 2 · Install dependencies
 
 ```bash
-cp .env.example .env     # then add your RAG_CHAT_API_KEY
+cp .env.example .env     # then add your CLAUSE_CHAT_API_KEY
 uv sync
 ```
 
@@ -217,58 +221,64 @@ curl -s -X POST http://localhost:8000/ask \
 
 ## Configuration
 
-All settings use the **`RAG_`** environment variable prefix. See [`.env.example`](.env.example) for the full template.
+All settings use the **`CLAUSE_`** environment variable prefix. See [`.env.example`](.env.example) for the full template.
 
 ### App
 
 | Variable | Default | Description |
 |---|---|---|
-| `RAG_APP_NAME` | `Clause` | Application name |
-| `RAG_DATA_PATH` | `files/shop_handbook.pdf` | Path to source document |
+| `CLAUSE_APP_NAME` | `Clause` | Application name |
+| `CLAUSE_DATA_PATH` | `files/shop_handbook.pdf` | Path to source document |
 
 ### Chat Model
 
 | Variable | Default | Description |
 |---|---|---|
-| `RAG_CHAT_PROVIDER` | `google_genai` | LLM provider |
-| `RAG_CHAT_MODEL` | `gemini-3.5-flash-lite` | Model name |
-| `RAG_CHAT_TEMPERATURE` | `0` | Generation temperature |
-| `RAG_CHAT_API_KEY` | — | API key for the provider |
+| `CLAUSE_CHAT_PROVIDER` | `google_genai` | LLM provider |
+| `CLAUSE_CHAT_MODEL` | `gemini-3.5-flash-lite` | Model name |
+| `CLAUSE_CHAT_TEMPERATURE` | `0` | Generation temperature |
+| `CLAUSE_CHAT_API_KEY` | — | API key for the provider |
 
 ### Embeddings
 
 | Variable | Default | Description |
 |---|---|---|
-| `RAG_EMBED_PROVIDER` | `ollama` | Embedding provider |
-| `RAG_EMBED_MODEL` | `nomic-embed-text:latest` | Embedding model |
-| `RAG_EMBED_DIM` | `768` | Vector dimensions |
+| `CLAUSE_EMBED_PROVIDER` | `ollama` | Embedding provider |
+| `CLAUSE_EMBED_MODEL` | `nomic-embed-text:latest` | Embedding model |
+| `CLAUSE_EMBED_DIM` | `768` | Vector dimensions |
 
 ### Indexing & Retrieval
 
 | Variable | Default | Description |
 |---|---|---|
-| `RAG_CHUNK_SIZE` | `600` | Chunk size (characters) |
-| `RAG_CHUNK_OVERLAP` | `100` | Overlap between chunks |
-| `RAG_TOP_K` | `2` | Chunks retrieved per query |
-| `RAG_SCORE_THRESHOLD` | `0.5` | Minimum similarity score |
+| `CLAUSE_CHUNK_SIZE` | `600` | Chunk size (characters) |
+| `CLAUSE_CHUNK_OVERLAP` | `100` | Overlap between chunks |
+| `CLAUSE_TOP_K` | `2` | Chunks retrieved per query |
+| `CLAUSE_SCORE_THRESHOLD` | `0.5` | Minimum similarity score |
 
 ### Qdrant
 
 | Variable | Default | Description |
 |---|---|---|
-| `RAG_COLLECTION_NAME` | `shop_handbook` | Collection name |
-| `RAG_QDRANT_PATH` | `./vector_stores` | Local storage path |
-| `RAG_QDRANT_URL` | — | Remote Qdrant URL (overrides path) |
+| `CLAUSE_COLLECTION_NAME` | `shop_handbook` | Collection name |
+| `CLAUSE_QDRANT_PATH` | `./vector_stores` | Local storage path |
+| `CLAUSE_QDRANT_URL` | — | Remote Qdrant URL (overrides path) |
 
 ### Agent & Memory
 
 | Variable | Default | Description |
 |---|---|---|
-| `RAG_SYSTEM_PROMPT_VERSION` | `v1` | Prompt version (`v1`, `v2`, `v3`) |
-| `RAG_MAX_MODEL_CALL` | `5` | Max LLM calls per invocation |
-| `RAG_MAX_TOOL_CALL` | `3` | Max tool calls per invocation |
-| `RAG_SUMMARY_TRIGGER_TOKENS` | `3000` | Token count to trigger summarization |
-| `RAG_SUMMARY_KEEP_MESSAGES` | `10` | Messages kept after summarization |
+| `CLAUSE_SYSTEM_PROMPT_VERSION` | `v1` | Prompt version (`v1`, `v2`, `v3`) |
+| `CLAUSE_MAX_MODEL_CALL` | `5` | Max LLM calls per invocation |
+| `CLAUSE_MAX_TOOL_CALL` | `3` | Max tool calls per invocation |
+| `CLAUSE_SUMMARY_TRIGGER_TOKENS` | `3000` | Token count to trigger summarization |
+| `CLAUSE_SUMMARY_KEEP_MESSAGES` | `10` | Messages kept after summarization |
+
+### Database & MCP
+
+| Variable | Default | Description |
+|---|---|---|
+| `CLAUSE_DATABASE_URI` | `""` | PostgreSQL connection URI for the Orders MCP server |
 
 ### Switching LLM Providers
 
@@ -276,19 +286,19 @@ Any provider compatible with LangChain's `init_chat_model` works:
 
 ```bash
 # Ollama (fully local, no API key)
-RAG_CHAT_PROVIDER=ollama
-RAG_CHAT_MODEL=gemma3:4b
+CLAUSE_CHAT_PROVIDER=ollama
+CLAUSE_CHAT_MODEL=gemma3:4b
 
 # OpenAI
 uv add langchain-openai
-RAG_CHAT_PROVIDER=openai
-RAG_CHAT_MODEL=gpt-4o
+CLAUSE_CHAT_PROVIDER=openai
+CLAUSE_CHAT_MODEL=gpt-4o
 # export OPENAI_API_KEY=sk-...
 
 # Anthropic
 uv add langchain-anthropic
-RAG_CHAT_PROVIDER=anthropic
-RAG_CHAT_MODEL=claude-sonnet-4-20250514
+CLAUSE_CHAT_PROVIDER=anthropic
+CLAUSE_CHAT_MODEL=claude-sonnet-4-20250514
 # export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
@@ -341,7 +351,16 @@ Three-layer pipeline applied to every agent invocation:
 
 ### Prompt Management · [`app/prompts/`](app/prompts/)
 
-System prompts are versioned markdown files under `prompts/support/system/`. Switch versions via `RAG_SYSTEM_PROMPT_VERSION` for A/B testing without code changes.
+System prompts are versioned markdown files under `prompts/support/system/`. Switch versions via `CLAUSE_SYSTEM_PROMPT_VERSION` for A/B testing without code changes.
+
+### Orders MCP Server · [`mcp_servers/orders_server.py`](mcp_servers/orders_server.py) & [`app/tools/mcp/orders.py`](app/tools/mcp/orders.py)
+
+A `FastMCP` server backed by PostgreSQL (`psycopg`) exposing `get_orders(order_id)` for order status lookups, paired with `orders_mcp()` (`MCPAdapter`) to connect from LangChain agents using `CLAUSE_DATABASE_URI`.
+
+```bash
+# Test the Orders MCP client
+uv run python -m app.tools.mcp.orders
+```
 
 ---
 
@@ -380,12 +399,15 @@ Reports are saved as timestamped JSON in [`evals/results/`](evals/results/).
 | `fastapi[standard]` | Web framework + Uvicorn |
 | `langgraph` | Agent loop with tool-calling |
 | `langgraph-checkpoint-sqlite` | Conversation memory persistence |
-| `langchain` | LLM orchestration + agent middleware |
+| `langchain[mcp]` | LLM orchestration, agent middleware & MCP adapter |
 | `langchain-google-genai` | Google Gemini integration |
 | `langchain-ollama` | Ollama integration |
 | `langchain-qdrant` | Qdrant vector store + hybrid search |
 | `langchain-text-splitters` | Document chunking |
 | `langchain-community` | PDF loader + community tools |
+| `fastmcp` | FastMCP server framework for custom tool servers |
+| `mcp` | Model Context Protocol SDK |
+| `psycopg[binary]` | PostgreSQL driver for the Orders MCP server |
 | `fastembed` | BM25 sparse embeddings |
 | `qdrant-client` | Qdrant database client |
 | `pypdf` | PDF text extraction |

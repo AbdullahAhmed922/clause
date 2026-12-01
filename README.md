@@ -37,6 +37,7 @@
 - 📊 **Eval Harness** — 22 golden test cases measuring correctness, retrieval, refusal, and leak rates
 - 🧩 **Middleware Pipeline** — Model call limits, tool call limits, and long-context summarization
 - 📝 **Versioned Prompts** — A/B test system prompts without code changes
+- 🔌 **MCP Integration** — FastMCP orders server backed by PostgreSQL for order status lookups
 
 ## 🏗️ Architecture
 
@@ -86,8 +87,9 @@
 | **Middleware**        | LangChain agent middleware — call limits, summarization              |
 | **Guardrails**        | Staff-only content filtering at ingestion time                        |
 | **Evaluation**        | Custom golden-set harness: correctness, retrieval, refusal, leak rate |
-| **Config**            | pydantic-settings (`.env` with `RAG_` prefix)                     |
+| **Config**            | pydantic-settings (`.env` with `CLAUSE_` prefix)                  |
 | **Prompts**           | Versioned markdown files (`v1`, `v2`, `v3`) loaded at runtime   |
+| **MCP & Database**    | `FastMCP` + `langchain[mcp]` (`MCPAdapter`) + PostgreSQL (`psycopg`) |
 
 ## 📁 Project Structure
 
@@ -116,18 +118,26 @@ clause/
 │   │   │   ├── agent.py              # ClauseAgent — agentic loop
 │   │   │   ├── chat.py               # RAGService — legacy RAG
 │   │   │   └── ingestion.py          # PDF → Qdrant pipeline
-│   │   ├── tools/knowledge/
-│   │   │   └── handbook.py           # search_handbook tool
+│   │   ├── tools/
+│   │   │   ├── knowledge/
+│   │   │   │   └── handbook.py       # search_handbook tool
+│   │   │   └── mcp/
+│   │   │       └── orders.py         # Orders MCPAdapter client
 │   │   ├── guardrails/
 │   │   │   └── pii.py                # PII detection (WIP)
 │   │   └── middleware/
 │   │       ├── stacks.py             # Middleware stack config
 │   │       └── observability.py      # Logging middleware (WIP)
+│   ├── mcp_servers/                  # FastMCP tool servers
+│   │   └── orders_server.py          # PostgreSQL-backed orders server
 │   ├── evals/                        # Evaluation harness
 │   │   ├── golden.jsonl              # 22 golden test cases
+│   │   ├── golden_v2.jsonl           # Extended evaluation set
 │   │   ├── run.py                    # Eval runner + grading
 │   │   └── results/                  # Timestamped reports
 │   ├── files/                        # Source documents
+│   │   ├── shop_handbook.pdf         # Source handbook (PDF)
+│   │   └── shop_handbook.md          # Source handbook (Markdown)
 │   ├── vector_stores/                # Pre-built Qdrant collection
 │   ├── .env.example                  # Configuration template
 │   └── pyproject.toml                # Dependencies
@@ -161,7 +171,7 @@ ollama pull nomic-embed-text
 
 ```bash
 cd api
-cp .env.example .env              # Add your API key (e.g. RAG_CHAT_API_KEY)
+cp .env.example .env              # Add your API key (e.g. CLAUSE_CHAT_API_KEY)
 uv sync                           # Install all dependencies
 ```
 
@@ -230,39 +240,40 @@ curl -s -X POST http://localhost:8000/ask \
 
 ## ⚙️ Configuration
 
-All settings use the `RAG_` environment variable prefix. See [`api/.env.example`](api/.env.example) for the full list.
+All settings use the `CLAUSE_` environment variable prefix. See [`api/.env.example`](api/.env.example) for the full list.
 
 | Variable                       | Default                     | Description                          |
 | ------------------------------ | --------------------------- | ------------------------------------ |
-| `RAG_CHAT_PROVIDER`          | `google_genai`            | LLM provider                         |
-| `RAG_CHAT_MODEL`             | `gemini-3.5-flash-lite`   | Chat model name                      |
-| `RAG_CHAT_API_KEY`           | —                          | API key for the provider             |
-| `RAG_EMBED_MODEL`            | `nomic-embed-text:latest` | Embedding model (via Ollama)         |
-| `RAG_EMBED_DIM`              | `768`                     | Embedding dimensions                 |
-| `RAG_TOP_K`                  | `2`                       | Chunks retrieved per query           |
-| `RAG_CHUNK_SIZE`             | `600`                     | Text chunk size (characters)         |
-| `RAG_QDRANT_PATH`            | `./vector_stores`         | Local Qdrant storage path            |
-| `RAG_SYSTEM_PROMPT_VERSION`  | `v1`                      | Which prompt version to load         |
-| `RAG_MAX_MODEL_CALL`         | `5`                       | Max LLM calls per invocation         |
-| `RAG_MAX_TOOL_CALL`          | `3`                       | Max tool calls per invocation        |
-| `RAG_SUMMARY_TRIGGER_TOKENS` | `3000`                    | Token count to trigger summarization |
+| `CLAUSE_CHAT_PROVIDER`          | `google_genai`            | LLM provider                         |
+| `CLAUSE_CHAT_MODEL`             | `gemini-3.5-flash-lite`   | Chat model name                      |
+| `CLAUSE_CHAT_API_KEY`           | —                          | API key for the provider             |
+| `CLAUSE_EMBED_MODEL`            | `nomic-embed-text:latest` | Embedding model (via Ollama)         |
+| `CLAUSE_EMBED_DIM`              | `768`                     | Embedding dimensions                 |
+| `CLAUSE_TOP_K`                  | `2`                       | Chunks retrieved per query           |
+| `CLAUSE_CHUNK_SIZE`             | `600`                     | Text chunk size (characters)         |
+| `CLAUSE_QDRANT_PATH`            | `./vector_stores`         | Local Qdrant storage path            |
+| `CLAUSE_SYSTEM_PROMPT_VERSION`  | `v1`                      | Which prompt version to load         |
+| `CLAUSE_MAX_MODEL_CALL`         | `5`                       | Max LLM calls per invocation         |
+| `CLAUSE_MAX_TOOL_CALL`          | `3`                       | Max tool calls per invocation        |
+| `CLAUSE_SUMMARY_TRIGGER_TOKENS` | `3000`                    | Token count to trigger summarization |
+| `CLAUSE_DATABASE_URI`           | `""`                      | PostgreSQL URI for Orders MCP server |
 
 ### Using other LLM providers
 
 ```bash
 # Ollama (fully local, no API key)
-RAG_CHAT_PROVIDER=ollama
-RAG_CHAT_MODEL=gemma3:4b
+CLAUSE_CHAT_PROVIDER=ollama
+CLAUSE_CHAT_MODEL=gemma3:4b
 
 # OpenAI
 uv add langchain-openai
-RAG_CHAT_PROVIDER=openai
-RAG_CHAT_MODEL=gpt-4o
+CLAUSE_CHAT_PROVIDER=openai
+CLAUSE_CHAT_MODEL=gpt-4o
 
 # Anthropic
 uv add langchain-anthropic
-RAG_CHAT_PROVIDER=anthropic
-RAG_CHAT_MODEL=claude-sonnet-4-20250514
+CLAUSE_CHAT_PROVIDER=anthropic
+CLAUSE_CHAT_MODEL=claude-sonnet-4-20250514
 ```
 
 ## 📊 Evaluation
@@ -314,6 +325,8 @@ The system is loaded with the **Clause Shop Customer Policy Handbook (2026 editi
 - [X] Staff-only content filtering (ingestion-time guardrail)
 - [X] Golden-set evaluation harness
 - [X] Configurable LLM providers
+- [X] Orders MCP server (`FastMCP` + PostgreSQL)
+- [ ] Wire Orders MCP tools into `ClauseAgent`
 - [ ] PII detection & redaction middleware
 - [ ] Observability / logging middleware
 - [ ] Web frontend (Next.js / React)

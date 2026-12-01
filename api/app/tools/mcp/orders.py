@@ -19,10 +19,10 @@ def orders_mcp() -> None:
 
 if __name__ == "__main__":
     import asyncio
-    
+
     async def check() -> None:
         async with orders_mcp() as mcp:
             tools = {tool.name: tool for tool in await mcp.list_tools()}
-            result = await tools["get_orders"].ainvoke(input={"order_id": "Scom20261001"})
+            result = await tools["get_orders"].ainvoke(input={"order_id": "Scom20261011"})
             print(result)
     asyncio.run(main=check())
