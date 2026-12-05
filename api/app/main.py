@@ -64,9 +64,9 @@ from app.services.chat import Answer, RAGService
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.rag = RAGService()
+    app.state.rag = await ClauseAgent.create()
     yield
-    # app.state.rag.close()
+    await app.state.close()
 
 
 app = FastAPI(title="Clause APIs", lifespan=lifespan)
@@ -78,17 +78,17 @@ app = FastAPI(title="Clause APIs", lifespan=lifespan)
 # ]
 
 
-class AskQuestion(BaseModel):
-    question: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
-    ]
+# class AskQuestion(BaseModel):
+#     question: Annotated[
+#         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+#     ]
 
 
 @app.get(path="/")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
 @app.post(path="/ask", response_model=Answer)
-def ask_query(body: AskQuestion, req: Request) -> Answer:
+async def ask_query(body: AskQuestion, req: Request) -> Answer:
     return req.app.state.agent.ask(body.question, body.thread_id)
