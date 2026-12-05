@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  A tool-calling LangGraph agent that retrieves grounded answers from the Clause Shop handbook via Qdrant hybrid search, maintains conversation memory across turns, and applies configurable middleware — all behind a FastAPI endpoint.
+  A tool-calling async LangGraph agent that retrieves grounded answers from the Clause Shop handbook via Qdrant hybrid search, looks up live orders via a FastMCP PostgreSQL server, maintains conversation memory across turns, and applies configurable middleware — all behind a FastAPI endpoint.
 </p>
 
 <p align="center">
@@ -35,19 +35,15 @@
   │ question │───────────►│  HumanMessage                           │
   │ thread_id│            │       │                                 │
   └──────────┘            │       ▼                                 │
-                          │   Tool-calling loop                     │
+                          │   Async tool-calling loop               │
                           │       │                                 │
                           │       ├─► search_handbook(query)        │
-                          │       │       │                         │
-                          │       │       ▼                         │
-                          │       │   Qdrant Hybrid Search          │
-                          │       │   • Dense: nomic-embed-text     │
-                          │       │   • Sparse: Qdrant/bm25         │
-                          │       │       │                         │
-                          │       │       ▼                         │
-                          │       │   Ranked chunks + Source meta   │
-                          │       │       │                         │
-                          │       ◄───────┘                         │
+                          │       │       └─► Qdrant Hybrid Search  │
+                          │       │           (dense + BM25 sparse) │
+                          │       │                                 │
+                          │       └─► get_orders(order_id) [MCP]    │
+                          │               └─► FastMCP ─► PostgreSQL │
+                          │       │                                 │
                           │       ▼                                 │
                           │   LLM generates grounded answer         │
                           │       │                                 │
@@ -58,13 +54,13 @@
                           │   └─ SummarizationMiddleware            │
                           │       │                                 │
                           │       ▼                                 │
-                          │   SQLite Checkpointer (memory.db)       │
+                          │   AsyncSqliteSaver (memory.db)          │
                           └─────────────────────────────────────────┘
 ```
 
 **Key behaviors:**
-- The agent **decides autonomously** whether to search the handbook or answer from conversation context
-- Conversations **persist across turns** — send the same `thread_id` to continue a conversation
+- The agent **decides autonomously** whether to search the handbook, query the Orders MCP server, or answer from conversation context
+- Conversations **persist across turns** via `AsyncSqliteSaver` — send the same `thread_id` to continue a conversation
 - Staff-only sections are **filtered at ingestion time** and never enter the vector store
 - The agent **refuses** out-of-scope questions and never leaks restricted information
 
@@ -75,8 +71,8 @@
 ```
 api/
 ├── app/
-│   ├── main.py                  # FastAPI app — endpoints
-│   ├── cli.py                   # Interactive terminal chat
+│   ├── main.py                  # FastAPI app — async lifespan & endpoints
+│   ├── cli.py                   # Async interactive terminal chat
 │   ├── core/
 │   │   ├── config.py            # pydantic-settings (CLAUSE_ prefix)
 │   │   └── logging.py           # Logging setup
@@ -84,7 +80,7 @@ api/
 │   │   └── models.py            # Chat model factory (init_chat_model)
 │   ├── prompts/
 │   │   ├── loaders.py           # Versioned prompt loader
-│   │   └── support/system/      # v1.md, v2.md, v3.md
+│   │   └── support/system/      # v1.md, v2.md, v3.md, v4.md
 │   ├── rag/
 │   │   ├── vector_store.py      # Qdrant hybrid store factory
 │   │   └── cleaning.py          # Document cleaning utilities
@@ -93,7 +89,7 @@ api/
 │   │   ├── agent.py             # AskRequest, AgentReply, ToolCall
 │   │   └── retrieval.py         # Source model
 │   ├── services/
-│   │   ├── agent.py             # ClauseAgent — LangGraph agentic loop
+│   │   ├── agent.py             # ClauseAgent — async loop + MCP tools
 │   │   ├── chat.py              # RAGService — legacy single-turn RAG
 │   │   └── ingestion.py         # PDF → clean → chunk → Qdrant
 │   ├── tools/
@@ -268,7 +264,7 @@ All settings use the **`CLAUSE_`** environment variable prefix. See [`.env.examp
 
 | Variable | Default | Description |
 |---|---|---|
-| `CLAUSE_SYSTEM_PROMPT_VERSION` | `v1` | Prompt version (`v1`, `v2`, `v3`) |
+| `CLAUSE_SYSTEM_PROMPT_VERSION` | `v1` | Prompt version (`v1`, `v2`, `v3`, `v4`) |
 | `CLAUSE_MAX_MODEL_CALL` | `5` | Max LLM calls per invocation |
 | `CLAUSE_MAX_TOOL_CALL` | `3` | Max tool calls per invocation |
 | `CLAUSE_SUMMARY_TRIGGER_TOKENS` | `3000` | Token count to trigger summarization |
@@ -308,11 +304,12 @@ CLAUSE_CHAT_MODEL=claude-sonnet-4-20250514
 
 ### `ClauseAgent` · [`app/services/agent.py`](app/services/agent.py)
 
-The core service. Uses LangGraph's `create_agent` to build a tool-calling loop with:
-- `search_handbook` tool for retrieval
-- Versioned system prompts loaded from markdown
+The core async service, initialized via `await ClauseAgent.create()` in FastAPI's `lifespan` (and closed on shutdown). Uses LangGraph's `create_agent` to build an async tool-calling loop with:
+- `search_handbook` tool for hybrid handbook retrieval
+- Orders MCP tools (`get_orders`) loaded from `orders_mcp()`
+- Versioned system prompts loaded from markdown (`v1`–`v4`)
 - Configurable middleware stack (call limits + summarization)
-- SQLite checkpointer for per-thread conversation memory
+- `AsyncSqliteSaver` (`aiosqlite`) checkpointer for per-thread conversation memory
 
 ### `search_handbook` · [`app/tools/knowledge/handbook.py`](app/tools/knowledge/handbook.py)
 
@@ -351,11 +348,11 @@ Three-layer pipeline applied to every agent invocation:
 
 ### Prompt Management · [`app/prompts/`](app/prompts/)
 
-System prompts are versioned markdown files under `prompts/support/system/`. Switch versions via `CLAUSE_SYSTEM_PROMPT_VERSION` for A/B testing without code changes.
+System prompts are versioned markdown files (`v1.md`–`v4.md`) under `prompts/support/system/`. Switch versions via `CLAUSE_SYSTEM_PROMPT_VERSION` for A/B testing without code changes (`v4.md` adds guidance for order lookups via MCP).
 
 ### Orders MCP Server · [`mcp_servers/orders_server.py`](mcp_servers/orders_server.py) & [`app/tools/mcp/orders.py`](app/tools/mcp/orders.py)
 
-A `FastMCP` server backed by PostgreSQL (`psycopg`) exposing `get_orders(order_id)` for order status lookups, paired with `orders_mcp()` (`MCPAdapter`) to connect from LangChain agents using `CLAUSE_DATABASE_URI`.
+A `FastMCP` server backed by PostgreSQL (`psycopg`) exposing `get_orders(order_id)` for order status lookups, paired with `orders_mcp()` (`MCPAdapter`) and wired into `ClauseAgent.create()` using `CLAUSE_DATABASE_URI`.
 
 ```bash
 # Test the Orders MCP client

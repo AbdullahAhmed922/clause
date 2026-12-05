@@ -1,7 +1,7 @@
 # 🎧 Clause
 
 <p align="center">
-  <strong>AI-Powered Customer Support Agent → Agentic RAG with Hybrid Search</strong>
+  <strong>AI-Powered Customer Support Agent → Agentic RAG with Hybrid Search, Orders MCP & Next.js UI</strong>
 </p>
 
 <p align="center">
@@ -9,11 +9,12 @@
   <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/LangGraph-1.2+-blueviolet" alt="LangGraph">
   <img src="https://img.shields.io/badge/Qdrant-Hybrid_Search-DC382D" alt="Qdrant">
+  <img src="https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white" alt="Next.js 16">
   <img src="https://img.shields.io/badge/License-All_Rights_Reserved-blue" alt="License">
 </p>
 
 <p align="center">
-  An <strong>agentic RAG chatbot</strong> that ingests the Clause Shop Customer Policy Handbook, embeds it into a Qdrant vector store with <strong>hybrid search</strong> (dense + sparse), and lets customers ask natural-language questions through a tool-calling agent backed by <strong>LangGraph</strong> — all running on swappable LLMs with zero vendor lock-in.
+  A full-stack <strong>agentic RAG customer support application</strong> that ingests the Clause Shop Customer Policy Handbook into a Qdrant hybrid vector store (dense + BM25 sparse), connects to a PostgreSQL-backed Orders MCP server, and exposes an async <strong>LangGraph</strong> tool-calling agent behind FastAPI and a <strong>Next.js 16</strong> chat console — all running on swappable LLMs with zero vendor lock-in.
 </p>
 
 <p align="center">
@@ -29,42 +30,44 @@
 
 ## ✨ Features
 
-- 🤖 **Agentic RAG** — LangGraph tool-calling loop that decides when and what to search
+- 🤖 **Agentic RAG** — Async LangGraph tool-calling loop that decides when and what to search
 - 🔍 **Hybrid Retrieval** — Dense embeddings (nomic-embed-text) + BM25 sparse search via Qdrant
-- 💬 **Conversation Memory** — SQLite-backed persistence with per-thread history
+- 🔌 **Orders MCP Integration** — FastMCP orders server backed by PostgreSQL (`get_orders`), wired into `ClauseAgent`
+- 💬 **Conversation Memory** — Async SQLite-backed persistence (`AsyncSqliteSaver`) with per-thread history
+- 🖥️ **Web Chat Console** — Next.js 16 + React 19 UI with pinned/recent threads, tool cards, source chips, voice dictation, offline queue, and light/dark theme
 - 🛡️ **Guardrails** — Staff-only content filtered at ingestion; out-of-scope questions refused
 - 🔄 **Swappable LLMs** — Google Gemini, Ollama, OpenAI, Anthropic — change with one env var
 - 📊 **Eval Harness** — 22 golden test cases measuring correctness, retrieval, refusal, and leak rates
 - 🧩 **Middleware Pipeline** — Model call limits, tool call limits, and long-context summarization
-- 📝 **Versioned Prompts** — A/B test system prompts without code changes
-- 🔌 **MCP Integration** — FastMCP orders server backed by PostgreSQL for order status lookups
+- 📝 **Versioned Prompts** — A/B test system prompts (`v1`–`v4`) without code changes
 
 ## 🏗️ Architecture
 
 ```
- ┌───────────────────────────────────────────────────────────────────────┐
- │                        Clause Agent (LangGraph)                      │
- │                                                                      │
- │  User ──► FastAPI /ask ──► ClauseAgent ──┬──► search_handbook tool   │
- │                               │          │       │                   │
- │                               │          │       ▼                   │
- │                               │          │   Qdrant Hybrid Search    │
- │                               │          │   (dense + BM25 sparse)   │
- │                               │          │       │                   │
- │                               │          │       ▼                   │
- │                               │          │   Ranked chunks + Sources │
- │                               ▼          ◄───────┘                   │
- │                           LLM (Gemini / Ollama / OpenAI / …)         │
- │                               │                                      │
- │                               ▼                                      │
- │                      Middleware Pipeline                              │
- │                      ├─ Model call limit                             │
- │                      ├─ Tool call limit                              │
- │                      └─ Summarization (long-context compression)     │
- │                               │                                      │
- │                               ▼                                      │
- │                      SQLite Checkpointer (conversation memory)       │
- └───────────────────────────────────────────────────────────────────────┘
+ ┌─────────────────────────────────────────────────────────────────────────┐
+ │                        Clause Full-Stack Flow                           │
+ │                                                                         │
+ │  Browser (Next.js 16) ──► /api/chat ──► FastAPI /ask ──► ClauseAgent    │
+ │                                                             │           │
+ │                       ┌─────────────────────────────────────┴────────┐  │
+ │                       ▼                                              ▼  │
+ │               search_handbook tool                        get_orders MCP│
+ │                       │                                              │  │
+ │                       ▼                                              ▼  │
+ │               Qdrant Hybrid Search                        FastMCP Server│
+ │               (dense + BM25 sparse)                       (PostgreSQL)  │
+ │                       │                                              │  │
+ │                       └──────────────────► LLM ◄─────────────────────┘  │
+ │                                             │                           │
+ │                                             ▼                           │
+ │                                    Middleware Pipeline                  │
+ │                                    ├─ Model call limit                  │
+ │                                    ├─ Tool call limit                   │
+ │                                    └─ Summarization                     │
+ │                                             │                           │
+ │                                             ▼                           │
+ │                                    AsyncSqliteSaver (memory.db)         │
+ └─────────────────────────────────────────────────────────────────────────┘
 
  Ingestion Pipeline (offline, run once):
    PDF ──► PyPDFLoader ──► Staff-only filter ──► RecursiveCharacterTextSplitter
@@ -83,13 +86,14 @@
 | **LLM Provider**      | Google Gemini (`gemini-3.5-flash-lite`) — swappable                |
 | **Embeddings**        | `nomic-embed-text` via Ollama (768-dim) + `Qdrant/bm25` (sparse)  |
 | **Retrieval**         | Qdrant hybrid search (dense cosine + BM25 sparse)                     |
-| **Memory**            | SQLite-backed LangGraph checkpoint (per-thread persistence)           |
+| **Memory**            | `AsyncSqliteSaver` (`aiosqlite`) LangGraph checkpoint (per-thread)     |
 | **Middleware**        | LangChain agent middleware — call limits, summarization              |
 | **Guardrails**        | Staff-only content filtering at ingestion time                        |
 | **Evaluation**        | Custom golden-set harness: correctness, retrieval, refusal, leak rate |
 | **Config**            | pydantic-settings (`.env` with `CLAUSE_` prefix)                  |
-| **Prompts**           | Versioned markdown files (`v1`, `v2`, `v3`) loaded at runtime   |
+| **Prompts**           | Versioned markdown files (`v1`–`v4`) loaded at runtime             |
 | **MCP & Database**    | `FastMCP` + `langchain[mcp]` (`MCPAdapter`) + PostgreSQL (`psycopg`) |
+| **Frontend**          | Next.js 16 (App Router), React 19, Tailwind CSS 4, Lucide icons       |
 
 ## 📁 Project Structure
 
@@ -97,8 +101,8 @@
 clause/
 ├── api/                              # Backend (FastAPI + LangGraph agent)
 │   ├── app/
-│   │   ├── main.py                   # FastAPI app — /ask endpoint
-│   │   ├── cli.py                    # Interactive CLI (agent mode)
+│   │   ├── main.py                   # FastAPI app — async lifespan & /ask
+│   │   ├── cli.py                    # Async interactive CLI (agent mode)
 │   │   ├── core/
 │   │   │   ├── config.py             # Settings via pydantic-settings
 │   │   │   └── logging.py            # Logging setup
@@ -106,7 +110,7 @@ clause/
 │   │   │   └── models.py             # Chat model factory
 │   │   ├── prompts/
 │   │   │   ├── loaders.py            # Versioned prompt loader
-│   │   │   └── support/system/       # v1.md, v2.md, v3.md
+│   │   │   └── support/system/       # v1.md, v2.md, v3.md, v4.md
 │   │   ├── rag/
 │   │   │   ├── vector_store.py       # Qdrant hybrid vector store
 │   │   │   └── cleaning.py           # Document cleaning
@@ -115,7 +119,7 @@ clause/
 │   │   │   ├── agent.py              # Request/response models
 │   │   │   └── retrieval.py          # Source model
 │   │   ├── services/
-│   │   │   ├── agent.py              # ClauseAgent — agentic loop
+│   │   │   ├── agent.py              # ClauseAgent — async loop + MCP tools
 │   │   │   ├── chat.py               # RAGService — legacy RAG
 │   │   │   └── ingestion.py          # PDF → Qdrant pipeline
 │   │   ├── tools/
@@ -144,7 +148,15 @@ clause/
 ├── raw/                              # Early prototype
 │   ├── api/app/rag.py                # Original single-file RAG
 │   └── api/notebooks/                # Jupyter notebook walkthrough
-└── web/                              # Frontend (planned)
+└── web/                              # Frontend (Next.js 16 + React 19)
+    ├── app/
+    │   ├── api/                      # Server route handlers (/api/chat, /api/health)
+    │   ├── components/               # Chat console, sidebar, composer, resources panel
+    │   ├── lib/                      # API client, localStorage store, brand & config
+    │   └── page.tsx                  # Main chat page
+    ├── .env.example                  # Web configuration template
+    ├── package.json                  # Node dependencies
+    └── README.md                     # Web app documentation
 ```
 
 ## 🚀 Getting Started
@@ -154,6 +166,7 @@ clause/
 - **Python 3.13+**
 - **[uv](https://docs.astral.sh/uv/)** — fast Python package manager
 - **[Ollama](https://ollama.com/)** — local LLM and embedding runtime
+- **Node.js 20+** — for the Next.js web frontend (`web/`)
 
 ### 1 · Pull the embedding model
 
@@ -193,16 +206,27 @@ uv run fastapi dev app/main.py
 
 The server starts at **http://localhost:8000** · Swagger docs at [http://localhost:8000/docs](http://localhost:8000/docs)
 
-### 5 · Try the interactive CLI
+### 5 · Start the web frontend (optional)
+
+```bash
+cd web
+cp .env.example .env.local        # Configure CLAUSE_API_URL (default http://127.0.0.1:8000)
+npm install
+npm run dev
+```
+
+The web console starts at **http://localhost:3000**. See [`web/README.md`](web/README.md) for frontend details.
+
+### 6 · Try the interactive CLI
 
 ```bash
 cd api
 uv run python -m app.cli
 ```
 
-The CLI starts a conversation loop with thread-based memory — your conversation persists across turns.
+The CLI starts an async conversation loop with thread-based memory — your conversation persists across turns.
 
-### 6 · Ask via cURL
+### 7 · Ask via cURL
 
 ```bash
 curl -s -X POST http://localhost:8000/ask \
@@ -252,7 +276,7 @@ All settings use the `CLAUSE_` environment variable prefix. See [`api/.env.examp
 | `CLAUSE_TOP_K`                  | `2`                       | Chunks retrieved per query           |
 | `CLAUSE_CHUNK_SIZE`             | `600`                     | Text chunk size (characters)         |
 | `CLAUSE_QDRANT_PATH`            | `./vector_stores`         | Local Qdrant storage path            |
-| `CLAUSE_SYSTEM_PROMPT_VERSION`  | `v1`                      | Which prompt version to load         |
+| `CLAUSE_SYSTEM_PROMPT_VERSION`  | `v1`                      | Prompt version (`v1`–`v4`)           |
 | `CLAUSE_MAX_MODEL_CALL`         | `5`                       | Max LLM calls per invocation         |
 | `CLAUSE_MAX_TOOL_CALL`          | `3`                       | Max tool calls per invocation        |
 | `CLAUSE_SUMMARY_TRIGGER_TOKENS` | `3000`                    | Token count to trigger summarization |
@@ -326,10 +350,10 @@ The system is loaded with the **Clause Shop Customer Policy Handbook (2026 editi
 - [X] Golden-set evaluation harness
 - [X] Configurable LLM providers
 - [X] Orders MCP server (`FastMCP` + PostgreSQL)
-- [ ] Wire Orders MCP tools into `ClauseAgent`
+- [X] Wire Orders MCP tools into `ClauseAgent`
+- [X] Web frontend (Next.js / React)
 - [ ] PII detection & redaction middleware
 - [ ] Observability / logging middleware
-- [ ] Web frontend (Next.js / React)
 - [ ] Multi-document support
 - [ ] Authentication & rate limiting
 - [ ] Docker Compose deployment
