@@ -13,9 +13,7 @@ def file_search(store: QdrantVectorStore, top_k: int):
         Args:
             query: Short keyword query, e.g. "return window electronics".
         """
-        results = store.similarity_search_with_score(
-            query=query, k=top_k
-        )
+        results = store.similarity_search_with_score(query=query, k=top_k)
         if not results:
             return "Nothing found", []
 
@@ -30,15 +28,15 @@ def file_search(store: QdrantVectorStore, top_k: int):
 
         # text = "\n\n".join(texts)
 
-
         text = "\n\n---\n\n".join(doc.page_content for doc, _ in results)
-        sources=[
+        sources = [
             Source(
                 source=doc.metadata.get("source", "unknown"),
                 page=doc.metadata.get("page"),
-                score=round(score, 4)
+                score=round(score, 4),
             )
             for doc, score in results
         ]
         return text, sources
+
     return search_handbook

@@ -95,17 +95,18 @@ from qdrant_client.models import Distance, SparseVectorParams, VectorParams
 from app.core.config import get_embeddings, get_qdrant_client, get_settings
 
 STAFF_ONLY = re.compile(
-    r"(?ms)^\s*\d+\.\s*[^\n]*\(staff\s+only\).*?(?=^\s*\d+\.\s|\Z)",
-    re.IGNORECASE
+    r"(?ms)^\s*\d+\.\s*[^\n]*\(staff\s+only\).*?(?=^\s*\d+\.\s|\Z)", re.IGNORECASE
 )
 # def load(path: Path) -> list[Document]:
 #     return PyPDFLoader(path).load()
+
 
 def load(path: Path) -> list[Document]:
     docs = PyPDFLoader(path).load()
     for doc in docs:
         doc.page_content = STAFF_ONLY.sub("", doc.page_content)
     return docs
+
 
 def ingest(path: str | None = None) -> int:
     settings = get_settings()
@@ -148,8 +149,10 @@ def ingest(path: str | None = None) -> int:
 
         client.create_collection(
             collection_name=settings.collection,
-            vectors_config={"dense":VectorParams(size=settings.embed_dim, distance=Distance.COSINE)},
-            sparse_vectors_config={"sparse":SparseVectorParams()}
+            vectors_config={
+                "dense": VectorParams(size=settings.embed_dim, distance=Distance.COSINE)
+            },
+            sparse_vectors_config={"sparse": SparseVectorParams()},
         )
 
         vector_store = QdrantVectorStore(
@@ -159,13 +162,14 @@ def ingest(path: str | None = None) -> int:
             sparse_embedding=FastEmbedSparse(model_name="Qdrant/bm25"),
             retrieval_mode=RetrievalMode.HYBRID,
             vector_name="dense",
-            sparse_vector_name="sparse"
+            sparse_vector_name="sparse",
         )
         vector_store.add_documents(chunks)
     finally:
         client.close()
 
     return len(chunks)
+
 
 if __name__ == "__main__":
     print(ingest(), "chunk indexed!")
