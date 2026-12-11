@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     summary_trigger_tokens: int = 3000
     summary_keep_messages: int = 10
 
+    # WhatsApp Cloud API:
+    whatsapp_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_verify_token: str = ""
+    whatsapp_app_secret: str = ""
+    whatsapp_api_version: str = "v21.0"
+
 
 @lru_cache
 def get_settings() -> Settings:

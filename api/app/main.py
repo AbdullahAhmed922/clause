@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 
+from app.channels.whatsapp import router as whatsapp_router
 from app.schemas.agent import AgentReply, AskRequest
 from app.services.agent import ClauseAgent
 
@@ -14,6 +15,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Clause AI APIs", lifespan=lifespan)
+app.include_router(whatsapp_router)
 
 
 @app.get("/")
