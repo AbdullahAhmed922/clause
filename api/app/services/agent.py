@@ -169,18 +169,19 @@ class ClauseAgent:
             config={"configurable": {"thread_id": thread_id}},
         )
         messages = result["messages"]
-
-        tool_calls: list[ToolCall] = []  # tools the LLM chose to call
-        sources: list[Source] = []  # chunks those tools returned
-        for message in messages:
-            # 1. The LLM asked for a tool -> record name + args
+        last_human = max(
+            (i for i, m in enumerate(messages) if isinstance(m, HumanMessage)),
+            default=0,
+        )
+        tool_calls: list[ToolCall] = []
+        sources: list[Source] = []
+        # Extract tool calls and sources from AI messages
+        for message in messages[last_human:]:
             if isinstance(message, AIMessage):
                 tool_calls.extend(
                     ToolCall(name=call["name"], args=call["args"])
                     for call in message.tool_calls
                 )
-
-            # 2. The tool answered -> collect its sources (the artifact)
             if isinstance(message, ToolMessage) and message.name == "search_handbook" and message.artifact:
                 sources.extend(message.artifact)
 

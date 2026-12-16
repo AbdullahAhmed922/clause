@@ -47,7 +47,7 @@ class Settings(BaseSettings):
 
     # Prompts
 
-    system_prompt_version: str = "v1"
+    system_prompt_version: str = "v4"
 
     database_uri: str = ""
 
